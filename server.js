@@ -494,9 +494,9 @@ const server = http.createServer(async (req, res) => {
               modeId: r.config.modeId,
               includeAi: r.config.includeAi !== false,
               playerCount: r.players.length,
-              maxPlayers: r.config.franchiseCount,
+              maxPlayers: r.config.franchiseCount > 0 ? r.config.franchiseCount : null,
               hostName: r.players.find((p) => p.isHost)?.name || 'Host',
-              takenFranchiseIds: r.players.map((p) => p.franchiseId),
+              takenFranchiseIds: r.players.map((p) => p.teamId || p.franchiseId),
             });
           }
         }
@@ -509,11 +509,12 @@ const server = http.createServer(async (req, res) => {
         const playerId = crypto.randomUUID();
         const hostName = String(body.hostName || 'Host').trim().slice(0, 20) || 'Host';
         const franchiseId = String(body.franchiseId || 'kanto');
+        const rawCount = body.franchiseCount === 0 || body.franchiseCount === '0' ? 0 : Number(body.franchiseCount ?? 0);
         const config = {
           categoryId: String(body.categoryId || 'pokemon'),
           formatId: body.formatId || 'quick',
           modeId: body.modeId || 'mega',
-          franchiseCount: Math.min(8, Math.max(2, Number(body.franchiseCount || 6))),
+          franchiseCount: rawCount <= 0 ? 0 : Math.max(2, Math.floor(rawCount)),
           includeAi: body.includeAi !== false,
         };
         const { franchiseName, emblemDex } = resolvePlayerFranchise(
@@ -522,12 +523,13 @@ const server = http.createServer(async (req, res) => {
           body.franchiseName,
           body.emblemDex
         );
+        const teamId = franchiseId;
         const room = {
           code,
           status: 'LOBBY',
           hostId: playerId,
           config,
-          players: [{ id: playerId, name: hostName, franchiseId, franchiseName, emblemDex, isHost: true }],
+          players: [{ id: playerId, name: hostName, franchiseId, teamId, franchiseName, emblemDex, isHost: true }],
           auction: null,
           clients: new Set(),
           lastTickAt: Date.now(),
@@ -537,7 +539,7 @@ const server = http.createServer(async (req, res) => {
         };
         rooms.set(code, room);
         saveRooms();
-        return sendJson(res, 201, { code, playerId, room: serializeRoom(room) });
+        return sendJson(res, 201, { code, playerId, teamId, room: serializeRoom(room) });
       }
 
       const matchRoom = pathname.match(/^\/api\/rooms\/([^/]+)(\/.*)?$/i);
@@ -575,27 +577,33 @@ const server = http.createServer(async (req, res) => {
           if (room.status !== 'LOBBY') {
             return sendJson(res, 400, { error: 'Auction already started' });
           }
-          if (room.players.length >= room.config.franchiseCount) {
+          if (room.config.franchiseCount > 0 && room.players.length >= room.config.franchiseCount) {
             return sendJson(res, 400, { error: 'Room is full' });
           }
           const playerName = String(body.playerName || 'Player').trim().slice(0, 20) || 'Player';
           const franchiseId = String(body.franchiseId || 'johto');
-          if (room.players.some((p) => p.franchiseId === franchiseId)) {
-            return sendJson(res, 400, { error: 'Franchise already claimed by another player' });
+          const usedTeamIds = new Set(room.players.map((p) => p.teamId || p.franchiseId));
+          let teamId = franchiseId;
+          let slotSeq = 2;
+          while (usedTeamIds.has(teamId)) {
+            teamId = `${franchiseId}-${slotSeq++}`;
           }
           const playerId = crypto.randomUUID();
           const usedDex = new Set(room.players.map((p) => p.emblemDex).filter(Boolean));
-          const { franchiseName, emblemDex } = resolvePlayerFranchise(
+          let { franchiseName, emblemDex } = resolvePlayerFranchise(
             room.config.categoryId,
             franchiseId,
             body.franchiseName,
             body.emblemDex,
             usedDex
           );
-          room.players.push({ id: playerId, name: playerName, franchiseId, franchiseName, emblemDex, isHost: false });
+          if (usedTeamIds.has(franchiseId) && !String(body.franchiseName || '').trim()) {
+            franchiseName = `${franchiseName} #${slotSeq - 1}`.slice(0, 28);
+          }
+          room.players.push({ id: playerId, name: playerName, franchiseId, teamId, franchiseName, emblemDex, isHost: false });
           saveRooms();
           broadcastRoom(room);
-          return sendJson(res, 200, { code, playerId, room: serializeRoom(room) });
+          return sendJson(res, 200, { code, playerId, teamId, room: serializeRoom(room) });
         }
 
         if (req.method === 'POST' && sub === '/franchise') {
@@ -706,6 +714,7 @@ const server = http.createServer(async (req, res) => {
             room.auction.currentLot = null;
           }
           room.status = 'FINISHED';
+          saveRooms();
           broadcastRoom(room);
           return sendJson(res, 200, { ok: true });
         }

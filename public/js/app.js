@@ -255,7 +255,8 @@ function switchView(nextView) {
   el.viewFinale.classList.toggle('hidden', nextView !== 'FINALE');
 
   el.btnExit.classList.toggle('hidden', nextView === 'LOBBY');
-  el.btnFinishEarly.classList.toggle('hidden', nextView !== 'AUCTION');
+  const isHostOrSolo = !appState.isMultiplayer || (appState.room?.hostId && appState.room.hostId === mpClient.playerId);
+  el.btnFinishEarly.classList.toggle('hidden', nextView !== 'AUCTION' || !isHostOrSolo);
   renderTopbarStatus();
 }
 
@@ -333,7 +334,8 @@ function renderLobby() {
               : `<div class="field-group">
                   <label for="sel-teams">Members / Franchises</label>
                   <select id="sel-teams" class="select-input">
-                    ${[2, 3, 4, 5, 6, 7, 8]
+                    ${appState.playMode === 'create' ? `<option value="0" ${l.franchiseCount === 0 ? 'selected' : ''}>Unlimited (N Members — No Limit)</option>` : ''}
+                    ${[2, 3, 4, 5, 6, 7, 8, 10, 12, 16]
                       .map((n) => `<option value="${n}" ${l.franchiseCount === n ? 'selected' : ''}>${n} Franchises</option>`)
                       .join('')}
                   </select>
@@ -362,15 +364,15 @@ function renderLobby() {
 
         <div class="franchise-picker">
           ${franchises.map((f) => {
-            const isTaken = appState.playMode === 'join' && takenSet.has(f.id);
-            const selected = l.franchiseId === f.id && !isTaken;
+            const usedCount = appState.playMode === 'join' ? (l.takenFranchiseIds || []).filter((id) => id === f.id || id.startsWith(`${f.id}-`)).length : 0;
+            const selected = l.franchiseId === f.id;
             const cardName = selected && l.franchiseNameDirty ? effectiveFranchiseName : f.name;
             const cardEmblemDex = emblemMap[f.id];
             return `
-              <button type="button" class="franchise-option ${selected ? 'selected' : ''}" data-franchise="${f.id}" style="--f-color:${f.color}" ${isTaken ? 'disabled' : ''}>
+              <button type="button" class="franchise-option ${selected ? 'selected' : ''}" data-franchise="${f.id}" style="--f-color:${f.color}">
                 ${renderTeamBadgeHtml({ id: f.id, name: cardName, short: f.short, color: f.color, emblemDex: cardEmblemDex }, cat.id, 38, 'franchise-crest')}
                 <div class="franchise-meta">
-                  <h4 data-franchise-title="${f.id}">${escapeHtml(cardName)} ${isTaken ? '(Taken)' : ''}</h4>
+                  <h4 data-franchise-title="${f.id}">${escapeHtml(cardName)} ${usedCount > 0 ? `(${usedCount} in room)` : ''}</h4>
                   <p>${f.motto} · ${f.preferredTypes.join('/')}</p>
                 </div>
               </button>
@@ -469,7 +471,7 @@ function renderLobby() {
                         <button type="button" class="open-room-item ${l.joinCode === r.code ? 'selected' : ''}" data-pick-room="${r.code}">
                           <div>
                             <strong>${escapeHtml(r.code)}</strong> · ${rc.icon} ${escapeHtml(rc.name)}
-                            <div style="font-size:0.73rem;color:var(--text-muted);">Host: ${escapeHtml(r.hostName)} · ${r.playerCount}/${r.maxPlayers} players</div>
+                            <div style="font-size:0.73rem;color:var(--text-muted);">Host: ${escapeHtml(r.hostName)} · ${r.playerCount}${r.maxPlayers ? `/${r.maxPlayers}` : ' (Unlimited)'} players</div>
                           </div>
                           <span class="badge-muted" style="color:var(--blue);background:var(--blue-soft);">Select</span>
                         </button>
@@ -499,6 +501,11 @@ function renderLobby() {
   el.viewLobby.querySelectorAll('[data-playmode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       appState.playMode = btn.dataset.playmode;
+      if (appState.playMode === 'create') {
+        appState.lobby.franchiseCount = 0;
+      } else if (appState.playMode === 'solo' && appState.lobby.franchiseCount === 0) {
+        appState.lobby.franchiseCount = 6;
+      }
       if (appState.playMode === 'join') {
         refreshOpenRooms();
       }
@@ -632,12 +639,13 @@ async function inspectAndSelectRoom(rawCode) {
     const room = await mpClient.fetchRoom(clean);
     appState.lobby.joinCategoryId = room.config.categoryId || 'pokemon';
     const roomCat = getCategoryConfig(appState.lobby.joinCategoryId);
-    appState.lobby.takenFranchiseIds = room.players.map((p) => p.franchiseId);
-    const firstFree = roomCat.franchises.find((f) => !appState.lobby.takenFranchiseIds.includes(f.id));
+    appState.lobby.takenFranchiseIds = room.players.map((p) => p.teamId || p.franchiseId);
+    const firstFree = roomCat.franchises.find((f) => !room.players.some((p) => p.franchiseId === f.id));
     if (firstFree) {
       appState.lobby.franchiseId = firstFree.id;
     }
-    showToast(`Room ${room.code} (${roomCat.name}) found (${room.players.length}/${room.config.franchiseCount} players)`, 'success');
+    const maxLabel = room.config.franchiseCount > 0 ? `/${room.config.franchiseCount}` : ' · Unlimited';
+    showToast(`Room ${room.code} (${roomCat.name}) found (${room.players.length}${maxLabel} players)`, 'success');
     renderLobby();
   } catch (err) {
     showToast(err.message, 'error');
@@ -693,7 +701,7 @@ async function handleLobbySubmit() {
         includeAi: l.includeAi,
       });
       appState.isMultiplayer = true;
-      appState.myTeamId = l.franchiseId;
+      appState.myTeamId = data.teamId || data.room?.players?.find((p) => p.id === data.playerId)?.teamId || l.franchiseId;
       appState.room = data.room;
       saveMpSession();
       bindMultiplayerHandlers();
@@ -710,7 +718,7 @@ async function handleLobbySubmit() {
         emblemDex,
       });
       appState.isMultiplayer = true;
-      appState.myTeamId = l.franchiseId;
+      appState.myTeamId = data.teamId || data.room?.players?.find((p) => p.id === data.playerId)?.teamId || l.franchiseId;
       appState.room = data.room;
       saveMpSession();
       bindMultiplayerHandlers();
@@ -730,6 +738,17 @@ function bindMultiplayerHandlers() {
     const prevBidCount = appState.auction?.currentLot?.bidHistory?.length || 0;
 
     appState.room = room;
+    const myPlayer = room.players?.find((p) => p.id === mpClient.playerId);
+    const myAuctionTeam = room.auction?.teams?.find((t) => t.playerId === mpClient.playerId);
+    if (myAuctionTeam) {
+      appState.myTeamId = myAuctionTeam.id;
+    } else if (myPlayer?.teamId) {
+      appState.myTeamId = myPlayer.teamId;
+    }
+    el.btnFinishEarly.classList.toggle(
+      'hidden',
+      appState.view !== 'AUCTION' || room.hostId !== mpClient.playerId
+    );
     if (room.status === 'LOBBY') {
       if (appState.view !== 'WAITING') switchView('WAITING');
       renderWaitingRoom();
@@ -789,11 +808,15 @@ function renderWaitingRoom() {
   const mode = MODE_PRESETS[room.config.modeId] || MODE_PRESETS.mega;
 
   const includeAi = room.config.includeAi !== false;
-  const aiFillCount = includeAi ? Math.max(0, room.config.franchiseCount - room.players.length) : 0;
+  const maxSlots = Number(room.config.franchiseCount || 0);
+  const aiFillCount = includeAi
+    ? (maxSlots > 0 ? Math.max(0, maxSlots - room.players.length) : Math.max(0, 4 - room.players.length))
+    : 0;
+  const limitLabel = maxSlots > 0 ? `${maxSlots} Franchises` : 'Unlimited (No Limit)';
 
   el.viewWaiting.innerHTML = `
     <div class="waiting-card">
-      <div class="lobby-kicker">${cat.icon} ${escapeHtml(cat.name)} · Live Multiplayer Room</div>
+      <div class="lobby-kicker">${cat.icon} ${escapeHtml(cat.name)} · Live Multiplayer Room · ${limitLabel}</div>
       <h1 style="font-family:var(--font-display);font-size:1.9rem;font-weight:900;">Waiting for Franchise Managers</h1>
       <p style="color:var(--text-secondary);margin-top:6px;">
         ${fmt.name} · ${mode.name} · ${includeAi ? 'Empty slots filled with Smart AI' : 'Human players only (No AI)'}

@@ -179,28 +179,68 @@ export function buildAuctionQueue(formatId, retainedDexSet = new Set(), category
   return queue;
 }
 
+const EXTRA_FRANCHISE_COLORS = [
+  '#DC2626', '#2563EB', '#059669', '#7C3AED', '#EA580C', '#0891B2',
+  '#DB2777', '#CA8A04', '#4F46E5', '#0D9488', '#BE123C', '#65A30D',
+];
+
 export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includeAi = true, formatId = 'quick', modeId = 'mega', humanFranchiseId = null, humanName = 'You', humanFranchiseName = null, humanEmblemDex = null, aiEmblems = null, multiplayerPlayers = null }) {
   const format = FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick;
   const mode = MODE_PRESETS[modeId] || MODE_PRESETS.mega;
   const cat = getCategoryConfig(categoryId);
   const franchises = cat.franchises;
   const targetHumanId = humanFranchiseId && franchises.some((f) => f.id === humanFranchiseId) ? humanFranchiseId : franchises[0].id;
+  const requestedCount = Number(franchiseCount) || 0;
 
-  let selectedFranchises = franchises.filter((f) => f.id === targetHumanId);
-  if (includeAi) {
-    const others = franchises.filter((f) => f.id !== targetHumanId);
-    selectedFranchises = [...selectedFranchises, ...others].slice(0, franchiseCount);
-  }
-
+  // Build slot descriptors supporting ANY N human players + optional AI fill
+  const slotDefs = [];
   if (Array.isArray(multiplayerPlayers) && multiplayerPlayers.length > 0) {
-    const chosenIds = new Set(multiplayerPlayers.map((p) => p.franchiseId));
+    multiplayerPlayers.forEach((mp, idx) => {
+      const base = franchises.find((fr) => fr.id === mp.franchiseId) || franchises[idx % franchises.length];
+      slotDefs.push({
+        base,
+        mp,
+        slotId: mp.teamId || mp.franchiseId || `p-${idx + 1}`,
+        color: idx < franchises.length ? base.color : EXTRA_FRANCHISE_COLORS[idx % EXTRA_FRANCHISE_COLORS.length],
+      });
+    });
     if (includeAi) {
-      selectedFranchises = [
-        ...franchises.filter((f) => chosenIds.has(f.id)),
-        ...franchises.filter((f) => !chosenIds.has(f.id)),
-      ].slice(0, franchiseCount);
-    } else {
-      selectedFranchises = franchises.filter((f) => chosenIds.has(f.id));
+      const desiredTotal = requestedCount > 0 ? Math.max(slotDefs.length, requestedCount) : Math.max(slotDefs.length, 4);
+      const usedBaseIds = new Set(slotDefs.map((s) => s.base.id));
+      const unusedBases = franchises.filter((f) => !usedBaseIds.has(f.id));
+      let aiSeq = 1;
+      while (slotDefs.length < desiredTotal) {
+        const nextBase = unusedBases.shift() || franchises[(slotDefs.length) % franchises.length];
+        const aiId = usedBaseIds.has(nextBase.id) ? `${nextBase.id}-ai-${aiSeq++}` : nextBase.id;
+        usedBaseIds.add(aiId);
+        slotDefs.push({
+          base: {
+            ...nextBase,
+            name: unusedBases.length === 0 && aiSeq > 1 ? `${nextBase.name} AI ${aiSeq - 1}` : nextBase.name,
+          },
+          mp: null,
+          slotId: aiId,
+          color: slotDefs.length < franchises.length ? nextBase.color : EXTRA_FRANCHISE_COLORS[slotDefs.length % EXTRA_FRANCHISE_COLORS.length],
+        });
+      }
+    }
+  } else {
+    const humanBase = franchises.find((f) => f.id === targetHumanId) || franchises[0];
+    slotDefs.push({ base: humanBase, mp: null, slotId: humanBase.id, color: humanBase.color, isSoloHuman: true });
+    if (includeAi) {
+      const desiredTotal = Math.max(2, requestedCount || 6);
+      const others = franchises.filter((f) => f.id !== humanBase.id);
+      let extraIdx = 1;
+      while (slotDefs.length < desiredTotal) {
+        const nextBase = others.shift() || franchises[slotDefs.length % franchises.length];
+        const duplicate = slotDefs.some((s) => s.slotId === nextBase.id);
+        slotDefs.push({
+          base: duplicate ? { ...nextBase, name: `${nextBase.name} #${++extraIdx}` } : nextBase,
+          mp: null,
+          slotId: duplicate ? `${nextBase.id}-ai-${extraIdx}` : nextBase.id,
+          color: slotDefs.length < franchises.length ? nextBase.color : EXTRA_FRANCHISE_COLORS[slotDefs.length % EXTRA_FRANCHISE_COLORS.length],
+        });
+      }
     }
   }
 
@@ -214,9 +254,10 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
     });
   }
 
-  const teams = selectedFranchises.map((f) => {
-    const mp = multiplayerPlayers?.find((p) => p.franchiseId === f.id);
-    const isHuman = mp ? true : (!multiplayerPlayers && f.id === targetHumanId);
+  const teams = slotDefs.map((slot) => {
+    const f = slot.base;
+    const mp = slot.mp;
+    const isHuman = mp ? true : Boolean(slot.isSoloHuman);
     const ownerName = mp ? mp.name : (isHuman ? humanName : f.aiManager);
     const rawCustomName = mp ? mp.franchiseName : (isHuman ? humanFranchiseName : null);
     const teamName = String(rawCustomName || f.name).trim().slice(0, 28) || f.name;
@@ -224,7 +265,7 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
 
     let emblemDex = mp?.emblemDex
       ? Number(mp.emblemDex)
-      : (isHuman && humanEmblemDex ? Number(humanEmblemDex) : (aiEmblems?.[f.id] ? Number(aiEmblems[f.id]) : null));
+      : (isHuman && humanEmblemDex ? Number(humanEmblemDex) : (aiEmblems?.[slot.slotId] ? Number(aiEmblems[slot.slotId]) : null));
     if (!emblemDex || !cat.pool.some((p) => p.dex === emblemDex)) {
       emblemDex = pickRandomPowerfulEmblem(categoryId, usedEmblemDex);
     }
@@ -255,18 +296,18 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
     }
 
     return {
-      id: f.id,
+      id: slot.slotId,
       name: teamName,
       short: teamShort,
       emblemDex,
-      color: f.color,
-      accent: f.accent || f.color,
+      color: slot.color || f.color,
+      accent: f.accent || slot.color || f.color,
       motto: f.motto,
       aiStyle: f.aiStyle,
       homeRegions: f.homeRegions,
       preferredTypes: f.preferredTypes,
       ownerName,
-      playerId: mp ? mp.id : (isHuman ? 'human' : `ai-${f.id}`),
+      playerId: mp ? mp.id : (isHuman ? 'human' : `ai-${slot.slotId}`),
       isHuman,
       purse,
       startingPurse: format.startingPurse,
