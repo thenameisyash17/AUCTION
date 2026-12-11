@@ -1,0 +1,2357 @@
+import {
+  BADGE_COLORS,
+  CATEGORIES,
+  deriveFranchiseShort,
+  getCategoryConfig,
+  getItemArtwork,
+  getItemDirectArtwork,
+  getItemFallbackSvg,
+  pickRandomPowerfulEmblem,
+} from './data/categories.js';
+import {
+  FORMAT_PRESETS,
+  MIN_BASE_PRICE,
+  MODE_PRESETS,
+  allTeamsFull,
+  allTeamsMeetMinimum,
+  canTeamBidOnLot,
+  createInitialAuctionState,
+  findEligibleRtmTeam,
+  formatMoney,
+  getMaxAllowedBid,
+  getNextBidIncrement,
+  getPoolScarcity,
+  getRequiredNextBid,
+  roundCr,
+} from './engine/auction.js';
+import { getAiQuip, pickAiBidder, shouldAiUseRtm } from './engine/ai.js';
+import { analyzeSquad, computeLiveWinProbabilities, computeRoleCategoryWinRates, simulateChampionship } from './engine/battleSim.js';
+import { soundEngine } from './engine/sound.js';
+import { MultiplayerClient } from './net/multiplayer.js';
+
+const FALLBACK_ART_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+    <circle cx="60" cy="60" r="52" fill="#1E293B" stroke="#475569" stroke-width="4"/>
+    <path d="M8 60 A52 52 0 0 1 112 60 Z" fill="#EF4444"/>
+    <rect x="8" y="56" width="104" height="8" fill="#0F172A"/>
+    <circle cx="60" cy="60" r="15" fill="#F8FAFC" stroke="#0F172A" stroke-width="5"/>
+  </svg>`
+)}`;
+
+const mpClient = new MultiplayerClient();
+
+const appState = {
+  view: 'LOBBY', // LOBBY | WAITING | AUCTION | FINALE
+  playMode: 'solo', // solo | create | join
+  lobby: {
+    playerName: 'Ash',
+    categoryId: 'pokemon',
+    joinCategoryId: null,
+    franchiseId: 'kanto',
+    franchiseName: '',
+    franchiseNameDirty: false,
+    franchiseEmblems: {},
+    formatId: 'quick',
+    modeId: 'mega',
+    franchiseCount: 6,
+    includeAi: true,
+    joinCode: '',
+    takenFranchiseIds: [],
+    openRooms: [],
+  },
+  poolFilter: 'all',
+  poolSearch: '',
+  isMultiplayer: false,
+  myTeamId: 'kanto',
+  room: null,
+  auction: null,
+  activeRightTab: 'squad', // squad | teams | feed
+  selectedInspectTeamId: null,
+  lastRenderedLotId: null,
+  lastRenderedStatus: null,
+  lastRenderedBidCount: -1,
+  lastTickWholeSec: -1,
+  soloInterval: null,
+  soloLastTick: 0,
+  soloAiCooldown: 0,
+  personalWinRate: null,
+  personalWinRateTimer: null,
+};
+
+// Safe multi-step image fallback: proxy -> direct CDN -> SVG monogram
+window.__imgFallback = (imgEl) => {
+  if (!imgEl) return;
+  const direct = imgEl.dataset.direct;
+  const svg = imgEl.dataset.svg;
+  if (direct && imgEl.dataset.triedDirect !== '1' && imgEl.src !== direct) {
+    imgEl.dataset.triedDirect = '1';
+    imgEl.src = direct;
+    return;
+  }
+  imgEl.onerror = null;
+  if (svg) imgEl.src = svg;
+};
+
+function buildImgAttrs(mon, catId) {
+  const src = getItemArtwork(mon, catId, mon.shiny);
+  const direct = getItemDirectArtwork(mon, catId, mon.shiny);
+  const svg = getItemFallbackSvg(mon, catId);
+  return `referrerpolicy="no-referrer" src="${src}" data-direct="${escapeHtml(direct)}" data-svg="${escapeHtml(svg)}" onerror="window.__imgFallback(this)"`;
+}
+
+function ensureLobbyFranchiseEmblems(catId) {
+  const cat = getCategoryConfig(catId);
+  if (!appState.lobby.franchiseEmblems[cat.id]) {
+    appState.lobby.franchiseEmblems[cat.id] = {};
+  }
+  const map = appState.lobby.franchiseEmblems[cat.id];
+  const used = new Set(Object.values(map).filter(Boolean).map(Number));
+  for (const f of cat.franchises) {
+    if (!map[f.id] || !cat.pool.some((p) => p.dex === Number(map[f.id]))) {
+      const dex = pickRandomPowerfulEmblem(cat.id, used);
+      if (dex) {
+        map[f.id] = dex;
+        used.add(dex);
+      }
+    }
+  }
+  return map;
+}
+
+function rerollLobbyFranchiseEmblem(catId, franchiseId) {
+  const cat = getCategoryConfig(catId);
+  const map = ensureLobbyFranchiseEmblems(cat.id);
+  const currentDex = Number(map[franchiseId]);
+  const exclude = new Set([currentDex]);
+  const nextDex = pickRandomPowerfulEmblem(cat.id, exclude);
+  if (nextDex) map[franchiseId] = nextDex;
+  return nextDex;
+}
+
+function renderTeamBadgeHtml(team, catId = 'pokemon', size = 28, extraClass = '') {
+  const cat = getCategoryConfig(catId);
+  const emblemItem = team?.emblemDex ? cat.pool.find((p) => p.dex === Number(team.emblemDex)) : null;
+  const color = team?.color || '#2563EB';
+  const name = team?.name || 'Franchise';
+  const short = team?.short || deriveFranchiseShort(name, 'FRM');
+  if (emblemItem) {
+    return `<span class="team-avatar ${cat.id === 'pokemon' ? 'is-pokemon' : ''} ${extraClass}" style="width:${size}px;height:${size}px;border-color:${color};" title="${escapeHtml(name)} · ${escapeHtml(emblemItem.name)} (OVR ${emblemItem.ovr})"><img ${buildImgAttrs(emblemItem, cat.id)} alt="${escapeHtml(name)}" /></span>`;
+  }
+  return `<div class="team-badge ${extraClass}" style="width:${size}px;height:${size}px;font-size:${Math.max(10, Math.round(size * 0.36))}px;background:${color}">${escapeHtml(short)}</div>`;
+}
+
+// DOM References
+const el = {
+  confettiCanvas: document.getElementById('confetti-canvas'),
+  topbarStatus: document.getElementById('topbar-status'),
+  btnPool: document.getElementById('btn-pool'),
+  poolModal: document.getElementById('pool-modal'),
+  btnClosePool: document.getElementById('btn-close-pool'),
+  poolModalTitle: document.getElementById('pool-modal-title'),
+  poolModalBody: document.getElementById('pool-modal-body'),
+  detailsModal: document.getElementById('details-modal'),
+  btnCloseDetails: document.getElementById('btn-close-details'),
+  detailsModalTitle: document.getElementById('details-modal-title'),
+  detailsModalBody: document.getElementById('details-modal-body'),
+  btnRules: document.getElementById('btn-rules'),
+  btnCloseRules: document.getElementById('btn-close-rules'),
+  rulesModal: document.getElementById('rules-modal'),
+  btnSound: document.getElementById('btn-sound'),
+  soundIcon: document.getElementById('sound-icon'),
+  soundLabel: document.getElementById('sound-label'),
+  btnFinishEarly: document.getElementById('btn-finish-early'),
+  btnExit: document.getElementById('btn-exit'),
+  viewLobby: document.getElementById('view-lobby'),
+  viewWaiting: document.getElementById('view-waiting'),
+  viewAuction: document.getElementById('view-auction'),
+  viewFinale: document.getElementById('view-finale'),
+  franchiseStandings: document.getElementById('franchise-standings'),
+  leagueCapPill: document.getElementById('league-cap-pill'),
+  personalWinrateBanner: document.getElementById('personal-winrate-banner'),
+  potHeader: document.getElementById('pot-header'),
+  spotlightStage: document.getElementById('spotlight-stage'),
+  bidControls: document.getElementById('bid-controls'),
+  rightPanelBody: document.getElementById('right-panel-body'),
+  toastContainer: document.getElementById('toast-container'),
+};
+
+// ================= CONFETTI FX =================
+function launchConfetti(colorHex = '#FACC15') {
+  const canvas = el.confettiCanvas;
+  const ctx = canvas.getContext('2d');
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const colors = [colorHex, '#FACC15', '#38BDF8', '#10B981', '#F472B6', '#FFFFFF'];
+  const pieces = Array.from({ length: 85 }, () => ({
+    x: canvas.width * (0.3 + Math.random() * 0.4),
+    y: canvas.height * 0.38,
+    vx: (Math.random() - 0.5) * 14,
+    vy: -Math.random() * 13 - 4,
+    size: 5 + Math.random() * 6,
+    color: colors[Math.floor(Math.random() * colors.length)],
+    rot: Math.random() * Math.PI * 2,
+    vRot: (Math.random() - 0.5) * 0.25,
+    alpha: 1,
+  }));
+
+  let frame = 0;
+  function step() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let alive = false;
+    for (const p of pieces) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.36;
+      p.rot += p.vRot;
+      p.alpha -= 0.012;
+      if (p.alpha > 0 && p.y < canvas.height + 20) {
+        alive = true;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+        ctx.restore();
+      }
+    }
+    frame++;
+    if (alive && frame < 140) {
+      requestAnimationFrame(step);
+    } else {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+  requestAnimationFrame(step);
+}
+
+// ================= TOASTS & UTILS =================
+function showToast(message, type = 'info') {
+  const div = document.createElement('div');
+  div.className = `toast ${type}`;
+  div.textContent = message;
+  el.toastContainer.appendChild(div);
+  setTimeout(() => div.remove(), 3200);
+}
+
+function nowTimeStr() {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function switchView(nextView) {
+  appState.view = nextView;
+  el.viewLobby.classList.toggle('hidden', nextView !== 'LOBBY');
+  el.viewWaiting.classList.toggle('hidden', nextView !== 'WAITING');
+  el.viewAuction.classList.toggle('hidden', nextView !== 'AUCTION');
+  el.viewFinale.classList.toggle('hidden', nextView !== 'FINALE');
+
+  el.btnExit.classList.toggle('hidden', nextView === 'LOBBY');
+  el.btnFinishEarly.classList.toggle('hidden', nextView !== 'AUCTION');
+  renderTopbarStatus();
+}
+
+function renderTopbarStatus() {
+  if (appState.view === 'LOBBY') {
+    el.topbarStatus.innerHTML = `<span class="status-chip"><span class="status-dot"></span> Season 2026 Draft Ready</span>`;
+    return;
+  }
+  if (appState.view === 'WAITING' && appState.room) {
+    el.topbarStatus.innerHTML = `<span class="status-chip"><span class="status-dot"></span> Room ${escapeHtml(appState.room.code)} · Lobby</span>`;
+    return;
+  }
+  if (appState.view === 'AUCTION' && appState.auction) {
+    const st = appState.auction;
+    const roomChip = appState.isMultiplayer && appState.room ? ` · Room ${appState.room.code}` : ' · Solo vs AI';
+    el.topbarStatus.innerHTML = `
+      <span class="status-chip"><span class="status-dot"></span> ${escapeHtml(st.rules.categoryName || 'Pokémon')} · ${escapeHtml(st.rules.formatName)} (${escapeHtml(st.rules.modeName)})${roomChip}</span>
+      <span class="status-chip">Lot ${st.lotsCompleted + 1} · Pool ${st.queue.length + 1} left</span>
+    `;
+    return;
+  }
+  if (appState.view === 'FINALE') {
+    el.topbarStatus.innerHTML = `<span class="status-chip">🏆 Championship Finale</span>`;
+  }
+}
+
+// ================= LOBBY RENDERER =================
+function renderLobby() {
+  const l = appState.lobby;
+  const activeCatId = appState.playMode === 'join' ? (l.joinCategoryId || l.categoryId) : l.categoryId;
+  const cat = getCategoryConfig(activeCatId);
+  const franchises = cat.franchises;
+  if (!franchises.some((f) => f.id === l.franchiseId)) {
+    l.franchiseId = franchises[0].id;
+  }
+  const emblemMap = ensureLobbyFranchiseEmblems(cat.id);
+  const selectedBase = franchises.find((f) => f.id === l.franchiseId) || franchises[0];
+  if (!l.franchiseNameDirty) {
+    l.franchiseName = selectedBase.name;
+  }
+  const effectiveFranchiseName = (l.franchiseName || '').trim() || selectedBase.name;
+  const selectedEmblemDex = emblemMap[selectedBase.id];
+  const selectedEmblemItem = cat.pool.find((p) => p.dex === Number(selectedEmblemDex));
+  const takenSet = new Set(l.takenFranchiseIds || []);
+
+  el.viewLobby.innerHTML = `
+    <div class="lobby-hero">
+      <div class="lobby-kicker">Premier Franchise Auction</div>
+      <h1>Build Your Dream ${escapeHtml(cat.name)} Franchise</h1>
+      <p>Clean, fast mock auction room — manage your ₹ purse, balance roles & ${escapeHtml(cat.capLabel)} caps, bid against smart AI or friends, and simulate the League Championship.</p>
+    </div>
+
+    <div class="lobby-grid">
+      <div class="lobby-card">
+        <div class="playmode-tabs">
+          <button class="playmode-tab ${appState.playMode === 'solo' ? 'active' : ''}" data-playmode="solo">Solo vs AI</button>
+          <button class="playmode-tab ${appState.playMode === 'create' ? 'active' : ''}" data-playmode="create">Create Room</button>
+          <button class="playmode-tab ${appState.playMode === 'join' ? 'active' : ''}" data-playmode="join">Join Room</button>
+        </div>
+
+        <div class="form-row">
+          <div class="field-group">
+            <label for="inp-name">Manager Name</label>
+            <input id="inp-name" class="input-text" maxlength="20" value="${escapeHtml(l.playerName)}" placeholder="Enter manager name" />
+          </div>
+          ${
+            appState.playMode === 'join'
+              ? `<div class="field-group">
+                  <label for="inp-code">Room Code</label>
+                  <div style="display:flex;gap:8px;">
+                    <input id="inp-code" class="input-text" maxlength="6" style="text-transform:uppercase;font-family:var(--font-mono);" value="${escapeHtml(l.joinCode)}" placeholder="e.g. PK7A9M" />
+                    <button id="btn-check-room" class="btn-secondary" type="button">Check</button>
+                  </div>
+                </div>`
+              : `<div class="field-group">
+                  <label for="sel-teams">Members / Franchises</label>
+                  <select id="sel-teams" class="select-input">
+                    ${[2, 3, 4, 5, 6, 7, 8]
+                      .map((n) => `<option value="${n}" ${l.franchiseCount === n ? 'selected' : ''}>${n} Franchises</option>`)
+                      .join('')}
+                  </select>
+                </div>`
+          }
+        </div>
+
+        ${
+          appState.playMode !== 'join'
+            ? `<div class="form-row" style="grid-template-columns:1fr;margin-top:-6px;">
+                <div class="field-group">
+                  <label for="sel-ai-bots">AI Bots</label>
+                  <select id="sel-ai-bots" class="select-input">
+                    <option value="yes" ${l.includeAi ? 'selected' : ''}>Needed — Fill empty slots with Smart AI</option>
+                    <option value="no" ${!l.includeAi ? 'selected' : ''}>Not Needed — Human players only</option>
+                  </select>
+                </div>
+              </div>`
+            : ''
+        }
+
+        <div class="section-title">
+          <span>Choose Your Franchise</span>
+          <span class="badge-muted">${franchises.length} Teams · ${escapeHtml(cat.name)}</span>
+        </div>
+
+        <div class="franchise-picker">
+          ${franchises.map((f) => {
+            const isTaken = appState.playMode === 'join' && takenSet.has(f.id);
+            const selected = l.franchiseId === f.id && !isTaken;
+            const cardName = selected && l.franchiseNameDirty ? effectiveFranchiseName : f.name;
+            const cardEmblemDex = emblemMap[f.id];
+            return `
+              <button type="button" class="franchise-option ${selected ? 'selected' : ''}" data-franchise="${f.id}" style="--f-color:${f.color}" ${isTaken ? 'disabled' : ''}>
+                ${renderTeamBadgeHtml({ id: f.id, name: cardName, short: f.short, color: f.color, emblemDex: cardEmblemDex }, cat.id, 38, 'franchise-crest')}
+                <div class="franchise-meta">
+                  <h4 data-franchise-title="${f.id}">${escapeHtml(cardName)} ${isTaken ? '(Taken)' : ''}</h4>
+                  <p>${f.motto} · ${f.preferredTypes.join('/')}</p>
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="franchise-custom-card" style="--f-color:${selectedBase.color}">
+          <div class="franchise-custom-preview">
+            ${renderTeamBadgeHtml(
+              {
+                id: selectedBase.id,
+                name: effectiveFranchiseName,
+                short: deriveFranchiseShort(effectiveFranchiseName, selectedBase.short),
+                color: selectedBase.color,
+                emblemDex: selectedEmblemDex,
+              },
+              cat.id,
+              48,
+              'franchise-preview-avatar'
+            )}
+            <button id="btn-reroll-emblem" class="btn-secondary btn-reroll-emblem" type="button" title="Pick another random powerful image">🎲 Random</button>
+          </div>
+          <div class="field-group" style="flex:1;min-width:0;">
+            <label for="inp-franchise-name">
+              Modify Franchise Name
+              ${selectedEmblemItem ? `<span class="emblem-caption">· ${escapeHtml(selectedEmblemItem.name)} (OVR ${selectedEmblemItem.ovr})</span>` : ''}
+            </label>
+            <input id="inp-franchise-name" class="input-text" maxlength="28" value="${escapeHtml(l.franchiseName)}" placeholder="${escapeHtml(selectedBase.name)}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="lobby-card">
+        ${
+          appState.playMode !== 'join'
+            ? `
+          <div class="section-title">
+            <span>Select Category</span>
+            <span class="badge-muted">${CATEGORIES.length} Universes</span>
+          </div>
+          <div class="option-cards">
+            ${CATEGORIES.map(
+              (c) => `
+              <button type="button" class="option-card ${l.categoryId === c.id ? 'selected' : ''}" data-category="${c.id}">
+                <h4>${c.icon} ${escapeHtml(c.name)}</h4>
+                <p>${escapeHtml(c.tagline)}</p>
+              </button>
+            `
+            ).join('')}
+          </div>
+
+          <div class="section-title"><span>Squad Format</span></div>
+          <div class="option-cards">
+            ${Object.values(FORMAT_PRESETS)
+              .map(
+                (fmt) => `
+              <button type="button" class="option-card ${l.formatId === fmt.id ? 'selected' : ''}" data-format="${fmt.id}">
+                <h4>${fmt.name}</h4>
+                <p>${fmt.minSquad}–${fmt.maxSquad} slots · ${formatMoney(fmt.startingPurse)} · Max ${fmt.maxLegendaries} ${escapeHtml(cat.capLabel)}</p>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+
+          <div class="section-title"><span>Auction Mode</span></div>
+          <div class="option-cards">
+            ${Object.values(MODE_PRESETS)
+              .map(
+                (mode) => `
+              <button type="button" class="option-card ${l.modeId === mode.id ? 'selected' : ''}" data-mode="${mode.id}">
+                <h4>${mode.name}</h4>
+                <p>${mode.subtitle}</p>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        `
+            : `
+          <div class="section-title">
+            <span>Join Live Multiplayer Room</span>
+            <button id="btn-refresh-rooms" class="btn-secondary" style="padding:5px 10px;font-size:0.75rem;" type="button">Refresh</button>
+          </div>
+          <p style="color:var(--text-secondary);font-size:0.86rem;line-height:1.5;margin-bottom:12px;">
+            Tap an open room below or enter a 6-character code and click <strong>Check</strong>.
+          </p>
+          <div class="open-rooms-list">
+            ${
+              l.openRooms && l.openRooms.length > 0
+                ? l.openRooms
+                    .map((r) => {
+                      const rc = getCategoryConfig(r.categoryId);
+                      return `
+                        <button type="button" class="open-room-item ${l.joinCode === r.code ? 'selected' : ''}" data-pick-room="${r.code}">
+                          <div>
+                            <strong>${escapeHtml(r.code)}</strong> · ${rc.icon} ${escapeHtml(rc.name)}
+                            <div style="font-size:0.73rem;color:var(--text-muted);">Host: ${escapeHtml(r.hostName)} · ${r.playerCount}/${r.maxPlayers} players</div>
+                          </div>
+                          <span class="badge-muted" style="color:var(--blue);background:var(--blue-soft);">Select</span>
+                        </button>
+                      `;
+                    })
+                    .join('')
+                : `<div style="padding:12px;border-radius:10px;background:var(--bg-subtle);border:1px dashed var(--border-strong);font-size:0.8rem;color:var(--text-muted);text-align:center;margin-bottom:12px;">No open rooms found yet. Create one on another tab/phone or enter a code!</div>`
+            }
+          </div>
+        `
+        }
+
+        <button id="btn-launch-lobby" class="btn-primary lobby-cta" type="button">
+          ${
+            appState.playMode === 'solo'
+              ? `Enter ${escapeHtml(cat.name)} Auction`
+              : appState.playMode === 'create'
+                ? 'Create Multiplayer Room'
+                : 'Join Live Room'
+          }
+        </button>
+      </div>
+    </div>
+  `;
+
+  // Wire lobby events
+  el.viewLobby.querySelectorAll('[data-playmode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.playMode = btn.dataset.playmode;
+      if (appState.playMode === 'join') {
+        refreshOpenRooms();
+      }
+      renderLobby();
+    });
+  });
+
+  document.getElementById('btn-refresh-rooms')?.addEventListener('click', refreshOpenRooms);
+  el.viewLobby.querySelectorAll('[data-pick-room]').forEach((btn) => {
+    btn.addEventListener('click', () => inspectAndSelectRoom(btn.dataset.pickRoom));
+  });
+
+  const inpName = document.getElementById('inp-name');
+  inpName?.addEventListener('input', (e) => {
+    appState.lobby.playerName = e.target.value;
+  });
+
+  const inpCode = document.getElementById('inp-code');
+  inpCode?.addEventListener('input', (e) => {
+    appState.lobby.joinCode = e.target.value.toUpperCase();
+  });
+
+  const selTeams = document.getElementById('sel-teams');
+  selTeams?.addEventListener('change', (e) => {
+    appState.lobby.franchiseCount = Number(e.target.value);
+  });
+
+  const selAiBots = document.getElementById('sel-ai-bots');
+  selAiBots?.addEventListener('change', (e) => {
+    appState.lobby.includeAi = e.target.value === 'yes';
+  });
+
+  document.getElementById('btn-check-room')?.addEventListener('click', () => {
+    inspectAndSelectRoom(appState.lobby.joinCode);
+  });
+
+  el.viewLobby.querySelectorAll('[data-category]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.lobby.categoryId = btn.dataset.category;
+      const nextCat = getCategoryConfig(appState.lobby.categoryId);
+      appState.lobby.franchiseId = nextCat.franchises[0].id;
+      appState.lobby.franchiseNameDirty = false;
+      appState.lobby.franchiseName = nextCat.franchises[0].name;
+      ensureLobbyFranchiseEmblems(nextCat.id);
+      renderLobby();
+    });
+  });
+
+  el.viewLobby.querySelectorAll('[data-franchise]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.lobby.franchiseId = btn.dataset.franchise;
+      const nextBase = cat.franchises.find((f) => f.id === btn.dataset.franchise);
+      if (nextBase && !appState.lobby.franchiseNameDirty) {
+        appState.lobby.franchiseName = nextBase.name;
+      }
+      renderLobby();
+    });
+  });
+
+  const inpFranchiseName = document.getElementById('inp-franchise-name');
+  inpFranchiseName?.addEventListener('input', (e) => {
+    const val = e.target.value;
+    appState.lobby.franchiseName = val;
+    const trimmed = val.trim();
+    appState.lobby.franchiseNameDirty = Boolean(trimmed) && trimmed !== selectedBase.name;
+    const titleEl = el.viewLobby.querySelector(`[data-franchise-title="${selectedBase.id}"]`);
+    if (titleEl) {
+      titleEl.textContent = trimmed || selectedBase.name;
+    }
+  });
+
+  document.getElementById('btn-reroll-emblem')?.addEventListener('click', () => {
+    rerollLobbyFranchiseEmblem(cat.id, selectedBase.id);
+    renderLobby();
+  });
+
+  el.viewLobby.querySelectorAll('[data-format]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.lobby.formatId = btn.dataset.format;
+      renderLobby();
+    });
+  });
+
+  el.viewLobby.querySelectorAll('[data-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.lobby.modeId = btn.dataset.mode;
+      renderLobby();
+    });
+  });
+
+  document.getElementById('btn-launch-lobby')?.addEventListener('click', handleLobbySubmit);
+}
+
+function saveMpSession() {
+  try {
+    if (mpClient.code && mpClient.playerId) {
+      sessionStorage.setItem(
+        'pokeauction_mp',
+        JSON.stringify({
+          code: mpClient.code,
+          playerId: mpClient.playerId,
+          teamId: appState.myTeamId,
+        })
+      );
+    }
+  } catch {}
+}
+
+function clearMpSession() {
+  try {
+    sessionStorage.removeItem('pokeauction_mp');
+  } catch {}
+}
+
+async function refreshOpenRooms() {
+  try {
+    appState.lobby.openRooms = await mpClient.listRooms();
+    if (appState.view === 'LOBBY' && appState.playMode === 'join') {
+      renderLobby();
+    }
+  } catch {
+    // Ignore transient network errors
+  }
+}
+
+async function inspectAndSelectRoom(rawCode) {
+  try {
+    const clean = String(rawCode || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (!clean) return showToast('Enter a room code first', 'error');
+    appState.lobby.joinCode = clean;
+    const room = await mpClient.fetchRoom(clean);
+    appState.lobby.joinCategoryId = room.config.categoryId || 'pokemon';
+    const roomCat = getCategoryConfig(appState.lobby.joinCategoryId);
+    appState.lobby.takenFranchiseIds = room.players.map((p) => p.franchiseId);
+    const firstFree = roomCat.franchises.find((f) => !appState.lobby.takenFranchiseIds.includes(f.id));
+    if (firstFree) {
+      appState.lobby.franchiseId = firstFree.id;
+    }
+    showToast(`Room ${room.code} (${roomCat.name}) found (${room.players.length}/${room.config.franchiseCount} players)`, 'success');
+    renderLobby();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function handleLobbySubmit() {
+  const l = appState.lobby;
+  const playerName = l.playerName.trim() || 'Trainer';
+  const activeCatId = appState.playMode === 'join' ? (l.joinCategoryId || l.categoryId) : l.categoryId;
+  const cat = getCategoryConfig(activeCatId);
+  const selectedBase = cat.franchises.find((f) => f.id === l.franchiseId) || cat.franchises[0];
+  const emblemMap = ensureLobbyFranchiseEmblems(cat.id);
+  const franchiseName = (l.franchiseName || '').trim().slice(0, 28) || selectedBase.name;
+  const emblemDex = emblemMap[selectedBase.id];
+
+  if (appState.playMode === 'solo') {
+    appState.isMultiplayer = false;
+    appState.myTeamId = l.franchiseId;
+    appState.auction = createInitialAuctionState({
+      categoryId: l.categoryId,
+      franchiseCount: l.franchiseCount,
+      includeAi: l.includeAi,
+      formatId: l.formatId,
+      modeId: l.modeId,
+      humanFranchiseId: l.franchiseId,
+      humanName: playerName,
+      humanFranchiseName: franchiseName,
+      humanEmblemDex: emblemDex,
+      aiEmblems: emblemMap,
+    });
+    resetRenderTracking();
+    switchView('AUCTION');
+    startSoloLoop();
+    renderAuctionFull();
+    if (appState.auction.currentLot?.pokemon?.shiny) {
+      soundEngine.playShiny();
+    }
+    return;
+  }
+
+  try {
+    if (appState.playMode === 'create') {
+      const data = await mpClient.createRoom({
+        hostName: playerName,
+        franchiseId: l.franchiseId,
+        franchiseName,
+        emblemDex,
+        categoryId: l.categoryId,
+        formatId: l.formatId,
+        modeId: l.modeId,
+        franchiseCount: l.franchiseCount,
+        includeAi: l.includeAi,
+      });
+      appState.isMultiplayer = true;
+      appState.myTeamId = l.franchiseId;
+      appState.room = data.room;
+      saveMpSession();
+      bindMultiplayerHandlers();
+      switchView('WAITING');
+      renderWaitingRoom();
+      showToast(`Room ${data.code} created! Share the code with friends.`, 'success');
+    } else {
+      if (!l.joinCode.trim()) return showToast('Enter a 6-character room code', 'error');
+      const data = await mpClient.joinRoom({
+        code: l.joinCode,
+        playerName,
+        franchiseId: l.franchiseId,
+        franchiseName,
+        emblemDex,
+      });
+      appState.isMultiplayer = true;
+      appState.myTeamId = l.franchiseId;
+      appState.room = data.room;
+      saveMpSession();
+      bindMultiplayerHandlers();
+      switchView('WAITING');
+      renderWaitingRoom();
+      showToast(`Joined Room ${data.code}!`, 'success');
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function bindMultiplayerHandlers() {
+  mpClient.onUpdate = (room) => {
+    const prevLotId = appState.auction?.currentLot?.lotId;
+    const prevStatus = appState.auction?.currentLot?.status;
+    const prevBidCount = appState.auction?.currentLot?.bidHistory?.length || 0;
+
+    appState.room = room;
+    if (room.status === 'LOBBY') {
+      if (appState.view !== 'WAITING') switchView('WAITING');
+      renderWaitingRoom();
+      return;
+    }
+
+    if (room.status === 'AUCTION' && room.auction) {
+      appState.auction = room.auction;
+      if (appState.view !== 'AUCTION') {
+        resetRenderTracking();
+        switchView('AUCTION');
+        renderAuctionFull();
+        return;
+      }
+
+      const lot = room.auction.currentLot;
+      if (lot) {
+        if (lot.lotId !== prevLotId || lot.status !== prevStatus || lot.bidHistory.length !== prevBidCount) {
+          if (lot.bidHistory.length > prevBidCount && lot.lotId === prevLotId) {
+            soundEngine.playBid(lot.highestBidderId === appState.myTeamId);
+          }
+          if (lot.status === 'SOLD' && prevStatus !== 'SOLD') {
+            soundEngine.playSold();
+            if (lot.highestBidderId === appState.myTeamId) {
+              triggerPersonalWinRate(lot, room.auction);
+            }
+          } else if (lot.status === 'UNSOLD' && prevStatus !== 'UNSOLD') {
+            soundEngine.playUnsold();
+          } else if (lot.lotId !== prevLotId && lot.pokemon.shiny) {
+            soundEngine.playShiny();
+          }
+          renderAuctionFull();
+        } else {
+          updateTimerUI();
+        }
+      }
+      return;
+    }
+
+    if (room.status === 'FINISHED' && room.auction) {
+      appState.auction = room.auction;
+      switchView('FINALE');
+      renderFinale();
+      launchConfetti('#FACC15');
+    }
+  };
+
+  mpClient.onError = (msg) => showToast(msg, 'error');
+}
+
+function renderWaitingRoom() {
+  const room = appState.room;
+  if (!room) return;
+  const isHost = room.hostId === mpClient.playerId;
+  const cat = getCategoryConfig(room.config.categoryId || 'pokemon');
+  const fmt = FORMAT_PRESETS[room.config.formatId] || FORMAT_PRESETS.quick;
+  const mode = MODE_PRESETS[room.config.modeId] || MODE_PRESETS.mega;
+
+  const includeAi = room.config.includeAi !== false;
+  const aiFillCount = includeAi ? Math.max(0, room.config.franchiseCount - room.players.length) : 0;
+
+  el.viewWaiting.innerHTML = `
+    <div class="waiting-card">
+      <div class="lobby-kicker">${cat.icon} ${escapeHtml(cat.name)} · Live Multiplayer Room</div>
+      <h1 style="font-family:var(--font-display);font-size:1.9rem;font-weight:900;">Waiting for Franchise Managers</h1>
+      <p style="color:var(--text-secondary);margin-top:6px;">
+        ${fmt.name} · ${mode.name} · ${includeAi ? 'Empty slots filled with Smart AI' : 'Human players only (No AI)'}
+      </p>
+
+      <div class="room-code-box">
+        <div>
+          <div style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.12em;color:var(--text-muted);">Room Code</div>
+          <div class="room-code-val">${escapeHtml(room.code)}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+          <button id="btn-copy-code" class="btn-secondary" type="button">Copy Code</button>
+          <button id="btn-copy-link" class="btn-secondary" type="button">Copy Link</button>
+        </div>
+      </div>
+
+      <div class="player-roster-grid">
+        ${room.players
+          .map((p) => {
+            const f = cat.franchises.find((fr) => fr.id === p.franchiseId) || cat.franchises[0];
+            const dispName = p.franchiseName || f.name;
+            const isMe = p.id === mpClient.playerId;
+            return `
+              <div class="waiting-player-pill">
+                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                  ${renderTeamBadgeHtml(
+                    {
+                      id: f.id,
+                      name: dispName,
+                      short: deriveFranchiseShort(dispName, f.short),
+                      color: f.color,
+                      emblemDex: p.emblemDex,
+                    },
+                    cat.id,
+                    34
+                  )}
+                  <div style="min-width:0;">
+                    <div style="font-weight:800;font-size:0.9rem;">${escapeHtml(p.name)} ${p.isHost ? '👑' : ''}</div>
+                    <div style="font-size:0.74rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(dispName)}</div>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                  ${
+                    isMe
+                      ? `<button id="btn-wait-rename" class="btn-secondary" style="padding:4px 8px;font-size:0.72rem;" type="button" title="Rename your franchise">✏️</button>
+                         <button id="btn-wait-emblem" class="btn-secondary" style="padding:4px 8px;font-size:0.72rem;" type="button" title="Random powerful image">🎲</button>`
+                      : ''
+                  }
+                  <span class="badge-muted" style="background:#DCFCE7;color:#15803D;">Ready</span>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+
+      ${
+        isHost
+          ? `<button id="btn-start-mp" class="btn-primary" style="width:100%;" type="button">Launch Auction (${room.players.length} Human${aiFillCount > 0 ? ` + ${aiFillCount} AI` : ' Only'})</button>`
+          : `<div class="badge-muted" style="display:inline-block;padding:10px 18px;font-size:0.86rem;">Waiting for host to launch the auction...</div>`
+      }
+    </div>
+  `;
+
+  document.getElementById('btn-copy-code')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(room.code);
+      showToast(`Copied room code ${room.code}`, 'success');
+    } catch {
+      showToast(`Room code: ${room.code}`);
+    }
+  });
+
+  document.getElementById('btn-copy-link')?.addEventListener('click', async () => {
+    const inviteUrl = `${window.location.origin}/?room=${room.code}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      showToast('Invite link copied!', 'success');
+    } catch {
+      showToast(inviteUrl);
+    }
+  });
+
+  document.getElementById('btn-wait-rename')?.addEventListener('click', async () => {
+    const me = room.players.find((p) => p.id === mpClient.playerId);
+    const f = cat.franchises.find((fr) => fr.id === me?.franchiseId) || cat.franchises[0];
+    const currentName = me?.franchiseName || f.name;
+    const nextName = prompt('Modify your franchise name:', currentName);
+    if (nextName === null) return;
+    const clean = nextName.trim().slice(0, 28);
+    if (!clean) return showToast('Franchise name cannot be empty', 'error');
+    try {
+      await mpClient.updateFranchise({ franchiseName: clean });
+      showToast(`Franchise renamed to ${clean}`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('btn-wait-emblem')?.addEventListener('click', async () => {
+    const me = room.players.find((p) => p.id === mpClient.playerId);
+    const exclude = new Set([me?.emblemDex].filter(Boolean));
+    const nextDex = pickRandomPowerfulEmblem(cat.id, exclude);
+    if (!nextDex) return;
+    try {
+      await mpClient.updateFranchise({ emblemDex: nextDex });
+      showToast('Updated franchise emblem!', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('btn-start-mp')?.addEventListener('click', async () => {
+    try {
+      await mpClient.startAuction();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+// ================= SOLO AUCTION LOOP =================
+function stopSoloLoop() {
+  if (appState.soloInterval) {
+    clearInterval(appState.soloInterval);
+    appState.soloInterval = null;
+  }
+}
+
+function startSoloLoop() {
+  stopSoloLoop();
+  appState.soloLastTick = Date.now();
+  appState.soloAiCooldown = Date.now() + 950;
+
+  appState.soloInterval = setInterval(() => {
+    const st = appState.auction;
+    if (!st || st.phase !== 'AUCTION' || !st.currentLot) return;
+    const lot = st.currentLot;
+    if (lot.status !== 'ACTIVE' && lot.status !== 'RTM_OFFER') return;
+
+    const now = Date.now();
+    const elapsed = (now - appState.soloLastTick) / 1000;
+    appState.soloLastTick = now;
+
+    // AI evaluation (only during active bidding)
+    if (lot.status === 'ACTIVE' && now >= appState.soloAiCooldown) {
+      const aiMove = pickAiBidder(st);
+      if (aiMove) {
+        executeLocalBid(aiMove.teamId, aiMove.amount);
+        return;
+      } else {
+        appState.soloAiCooldown = now + 850;
+      }
+    }
+
+    lot.timeLeft = Math.max(0, Number((lot.timeLeft - elapsed).toFixed(2)));
+    updateTimerUI();
+
+    if (lot.timeLeft <= 0) {
+      resolveSoloLot();
+    }
+  }, 150);
+}
+
+function pushLocalFeed(type, text) {
+  const st = appState.auction;
+  if (!st) return;
+  st.feed.unshift({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    text,
+    ts: nowTimeStr(),
+  });
+  if (st.feed.length > 60) st.feed.length = 60;
+}
+
+function executeLocalBid(teamId, amount) {
+  const st = appState.auction;
+  const lot = st?.currentLot;
+  if (!lot || lot.status !== 'ACTIVE') return false;
+
+  const team = st.teams.find((t) => t.id === teamId);
+  const check = canTeamBidOnLot(team, lot, st.rules, amount);
+  if (!check.ok) {
+    if (team?.isHuman) showToast(check.reason, 'error');
+    return false;
+  }
+
+  lot.currentBid = amount;
+  lot.highestBidderId = team.id;
+  lot.bidHistory.unshift({
+    teamId: team.id,
+    teamShort: team.short,
+    teamColor: team.color,
+    amount,
+    ts: nowTimeStr(),
+  });
+  lot.timeLeft = Math.max(lot.timeLeft, st.rules.timerReset);
+  lot.maxTime = Math.max(lot.maxTime, st.rules.timerReset);
+
+  soundEngine.playBid(team.isHuman);
+  pushLocalFeed('bid', `${team.name} bid ${formatMoney(amount)} for ${lot.pokemon.name}`);
+  if (!team.isHuman && lot.bidHistory.length >= 4 && Math.random() < 0.25) {
+    pushLocalFeed('chat', getAiQuip('war', team, lot));
+  }
+
+  appState.soloAiCooldown = Date.now() + 720 + Math.floor(Math.random() * 620);
+  renderAuctionFull();
+  return true;
+}
+
+function clearPersonalWinRate() {
+  if (appState.personalWinRateTimer) {
+    clearInterval(appState.personalWinRateTimer);
+    appState.personalWinRateTimer = null;
+  }
+  appState.personalWinRate = null;
+  if (el.personalWinrateBanner) {
+    el.personalWinrateBanner.classList.add('hidden');
+    el.personalWinrateBanner.innerHTML = '';
+  }
+}
+
+function renderPersonalWinRateBanner() {
+  const p = appState.personalWinRate;
+  if (!el.personalWinrateBanner) return;
+  if (!p || Date.now() >= p.expiresAt) {
+    clearPersonalWinRate();
+    return;
+  }
+  const st = appState.auction;
+  const catId = st?.rules?.categoryId || 'pokemon';
+  const myTeam = st?.teams?.find((t) => t.id === appState.myTeamId);
+  const secLeft = Math.max(1, Math.ceil((p.expiresAt - Date.now()) / 1000));
+  el.personalWinrateBanner.classList.remove('hidden');
+  el.personalWinrateBanner.innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+      ${myTeam ? renderTeamBadgeHtml(myTeam, catId, 24) : ''}
+      <span>🎯 <strong>Only You Can See This:</strong> Signed <strong>${escapeHtml(p.monName)}</strong> (${formatMoney(p.pricePaid)}) · Your Win Rate: <strong style="font-family:var(--font-mono);color:#15803D;">${p.winProb}%</strong> (Rank #${p.rank})</span>
+    </div>
+    <span class="personal-winrate-timer">${secLeft}s</span>
+  `;
+}
+
+function triggerPersonalWinRate(lot, st) {
+  if (!lot || !st || lot.highestBidderId !== appState.myTeamId) return;
+  const rates = computeLiveWinProbabilities(st.teams, st.rules);
+  const mine = rates.find((r) => r.team.id === appState.myTeamId);
+  if (!mine) return;
+
+  if (appState.personalWinRateTimer) {
+    clearInterval(appState.personalWinRateTimer);
+  }
+  appState.personalWinRate = {
+    monName: lot.pokemon.name,
+    pricePaid: lot.currentBid,
+    winProb: mine.winProb,
+    rank: mine.rank,
+    expiresAt: Date.now() + 10000,
+  };
+  renderPersonalWinRateBanner();
+  appState.personalWinRateTimer = setInterval(() => {
+    renderPersonalWinRateBanner();
+  }, 500);
+}
+
+function finalizeSoloSale(winner) {
+  const st = appState.auction;
+  const lot = st?.currentLot;
+  if (!lot || !winner) return;
+
+  winner.purse = roundCr(winner.purse - lot.currentBid);
+  winner.squad.push({
+    ...lot.pokemon,
+    pricePaid: lot.currentBid,
+    retained: false,
+  });
+  if (lot.pokemon.isLegendary) winner.legendaryCount += 1;
+  lot.highestBidderId = winner.id;
+  lot.status = 'SOLD';
+  soundEngine.playSold();
+  pushLocalFeed('sold', `SOLD! ${lot.pokemon.name} joins ${winner.name} for ${formatMoney(lot.currentBid)}.`);
+  if (!winner.isHuman && Math.random() < 0.65) {
+    pushLocalFeed('chat', getAiQuip('sold', winner, lot));
+  }
+
+  if (winner.id === appState.myTeamId) {
+    triggerPersonalWinRate(lot, st);
+  }
+
+  st.lotsCompleted += 1;
+  renderAuctionFull();
+
+  setTimeout(() => {
+    if (appState.view !== 'AUCTION' || appState.isMultiplayer) return;
+    advanceSoloLot();
+  }, 450);
+}
+
+async function handleRtmDecision(decision) {
+  if (appState.isMultiplayer) {
+    try {
+      await mpClient.sendRtmDecision(decision);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    return;
+  }
+
+  const st = appState.auction;
+  const lot = st?.currentLot;
+  if (!lot || lot.status !== 'RTM_OFFER') return;
+  const rtmTeam = st.teams.find((t) => t.id === lot.rtmTeamId);
+  const origWinner = st.teams.find((t) => t.id === lot.highestBidderId);
+
+  if (decision === 'use' && rtmTeam) {
+    rtmTeam.rtmCards = Math.max(0, (rtmTeam.rtmCards || 0) - 1);
+    pushLocalFeed('bid', `⚡ RTM USED! ${rtmTeam.name} matches ${formatMoney(lot.currentBid)} for ${lot.pokemon.name}!`);
+    finalizeSoloSale(rtmTeam);
+  } else {
+    pushLocalFeed('system', `${rtmTeam?.name || 'Franchise'} declined RTM on ${lot.pokemon.name}.`);
+    finalizeSoloSale(origWinner);
+  }
+}
+
+function resolveSoloLot() {
+  const st = appState.auction;
+  const lot = st?.currentLot;
+  if (!lot) return;
+
+  if (lot.status === 'RTM_OFFER') {
+    const origWinner = st.teams.find((t) => t.id === lot.highestBidderId);
+    finalizeSoloSale(origWinner);
+    return;
+  }
+
+  if (lot.status !== 'ACTIVE') return;
+
+  if (lot.highestBidderId) {
+    const winner = st.teams.find((t) => t.id === lot.highestBidderId);
+    const rtmTeam = findEligibleRtmTeam(st, lot, winner.id);
+
+    if (rtmTeam) {
+      if (rtmTeam.isHuman) {
+        lot.status = 'RTM_OFFER';
+        lot.rtmTeamId = rtmTeam.id;
+        lot.timeLeft = 6;
+        lot.maxTime = 6;
+        appState.soloLastTick = Date.now();
+        pushLocalFeed('system', `RTM ALERT! You can match ${formatMoney(lot.currentBid)} for ${lot.pokemon.name}!`);
+        renderAuctionFull();
+        return;
+      }
+      if (shouldAiUseRtm(rtmTeam, lot, st)) {
+        rtmTeam.rtmCards -= 1;
+        pushLocalFeed('bid', `⚡ RTM USED! ${rtmTeam.name} matches ${formatMoney(lot.currentBid)} to reclaim ${lot.pokemon.name}!`);
+        finalizeSoloSale(rtmTeam);
+        return;
+      }
+    }
+
+    finalizeSoloSale(winner);
+  } else {
+    lot.status = 'UNSOLD';
+    soundEngine.playUnsold();
+    if (!lot.isAccelerated) {
+      st.unsoldPool.push({
+        lotId: lot.lotId,
+        potId: lot.potId,
+        potName: 'Accelerated Round',
+        pokemon: lot.pokemon,
+        basePrice: lot.basePrice,
+      });
+    }
+    pushLocalFeed('unsold', `UNSOLD: ${lot.pokemon.name} goes unbid at ${formatMoney(lot.basePrice)}.`);
+    st.lotsCompleted += 1;
+    renderAuctionFull();
+
+    setTimeout(() => {
+      if (appState.view !== 'AUCTION' || appState.isMultiplayer) return;
+      advanceSoloLot();
+    }, 450);
+  }
+}
+
+function advanceSoloLot() {
+  const st = appState.auction;
+  if (!st) return;
+
+  if (allTeamsFull(st.teams, st.rules)) {
+    finishAuctionToFinale();
+    return;
+  }
+
+  let nextItem = st.queue.shift() || null;
+
+  if (!nextItem && !st.acceleratedStarted && st.unsoldPool.length > 0) {
+    st.acceleratedStarted = true;
+    st.queue = st.unsoldPool.map((item) => ({
+      ...item,
+      basePrice: Math.max(MIN_BASE_PRICE, roundCr(item.basePrice * 0.75)),
+      isAccelerated: true,
+    }));
+    st.unsoldPool = [];
+    pushLocalFeed('system', `Accelerated Unsold Round begins! ${st.queue.length} characters return at 75% base price.`);
+    nextItem = st.queue.shift() || null;
+  }
+
+  if (!nextItem) {
+    finishAuctionToFinale();
+    return;
+  }
+
+  st.currentLot = {
+    ...nextItem,
+    currentBid: 0,
+    highestBidderId: null,
+    bidHistory: [],
+    passedTeamIds: [],
+    timeLeft: st.rules.timerInitial,
+    maxTime: st.rules.timerInitial,
+    status: 'ACTIVE',
+    rtmTeamId: null,
+  };
+  appState.soloLastTick = Date.now();
+  appState.soloAiCooldown = Date.now() + 900;
+  appState.lastTickWholeSec = -1;
+
+  if (st.currentLot.pokemon.shiny) {
+    soundEngine.playShiny();
+  }
+  renderAuctionFull();
+}
+
+function finishAuctionToFinale() {
+  stopSoloLoop();
+  if (appState.auction) {
+    appState.auction.phase = 'FINISHED';
+    appState.auction.currentLot = null;
+  }
+  switchView('FINALE');
+  renderFinale();
+  launchConfetti('#FACC15');
+}
+
+// ================= AUCTION UI RENDERERS =================
+function resetRenderTracking() {
+  appState.lastRenderedLotId = null;
+  appState.lastRenderedStatus = null;
+  appState.lastRenderedBidCount = -1;
+  appState.lastTickWholeSec = -1;
+}
+
+function updateTimerUI() {
+  const lot = appState.auction?.currentLot;
+  if (!lot) return;
+
+  const secEl = document.getElementById('timer-sec-val');
+  const ringEl = document.getElementById('timer-ring-progress');
+  const linEl = document.getElementById('timer-linear-fill');
+  if (!secEl || !ringEl) return;
+
+  const displaySec = Math.max(0, Math.ceil(lot.timeLeft));
+  secEl.textContent = `${displaySec}s`;
+
+  const ratio = Math.max(0, Math.min(1, lot.timeLeft / Math.max(1, lot.maxTime)));
+  const circumference = 2 * Math.PI * 54;
+  ringEl.style.strokeDasharray = `${circumference}`;
+  ringEl.style.strokeDashoffset = `${circumference * (1 - ratio)}`;
+
+  const isRunning = lot.status === 'ACTIVE' || lot.status === 'RTM_OFFER';
+  const isUrgent = lot.timeLeft <= 3.2 && isRunning;
+  const isWarn = lot.timeLeft <= 6 && !isUrgent && isRunning;
+
+  ringEl.classList.toggle('urgent', isUrgent);
+  ringEl.classList.toggle('warn', isWarn);
+  secEl.classList.toggle('urgent', isUrgent);
+
+  if (linEl) {
+    linEl.style.width = `${Math.round(ratio * 100)}%`;
+    linEl.classList.toggle('urgent', isUrgent);
+    linEl.classList.toggle('warn', isWarn);
+  }
+
+  if (isRunning && displaySec !== appState.lastTickWholeSec && displaySec > 0 && displaySec <= 5) {
+    appState.lastTickWholeSec = displaySec;
+    soundEngine.playTick(displaySec <= 3);
+  }
+}
+
+function renderAuctionFull() {
+  const st = appState.auction;
+  if (!st) return;
+  const lot = st.currentLot;
+  renderTopbarStatus();
+
+  // 1. Left Rail: Franchise Purse & Cap Tracker (No win rate shown during live play)
+  const capLabel = st.rules.capLabel || 'Leg.';
+  el.leagueCapPill.textContent = `${st.rules.minSquad}–${st.rules.maxSquad} Slots · Max ${st.rules.maxLegendaries} ${capLabel}`;
+  el.franchiseStandings.innerHTML = st.teams
+    .map((team) => {
+      const isLeading = lot?.highestBidderId === team.id;
+      const isMine = team.id === appState.myTeamId;
+      const isPassed = lot?.passedTeamIds?.includes(team.id);
+      const maxBid = getMaxAllowedBid(team, st.rules);
+      const meetsMin = team.squad.length >= st.rules.minSquad;
+      const pursePct = Math.max(0, Math.min(100, Math.round((team.purse / team.startingPurse) * 100)));
+      const purseClass = pursePct <= 20 ? 'critical' : pursePct <= 40 ? 'low' : '';
+
+      return `
+        <div class="team-row ${isLeading ? 'is-leading' : ''} ${isMine ? 'is-mine' : ''} ${isPassed ? 'is-passed' : ''}">
+          <div class="team-row-top">
+            <div class="team-id-wrap">
+              ${renderTeamBadgeHtml(team, st.rules.categoryId || 'pokemon', 30)}
+              <div style="min-width:0;">
+                <div class="team-name">
+                  ${escapeHtml(team.name)} ${isMine ? '(You)' : ''}
+                  ${(team.rtmCards || 0) > 0 ? `<span class="rtm-badge">RTM:${team.rtmCards}</span>` : ''}
+                </div>
+                <div class="team-owner">${escapeHtml(team.ownerName)}</div>
+              </div>
+            </div>
+            <div class="team-purse">${formatMoney(team.purse)}</div>
+          </div>
+          <div class="purse-bar-track"><div class="purse-bar-fill ${purseClass}" style="width:${pursePct}%"></div></div>
+          <div class="team-row-bottom">
+            <span>Squad: <strong style="color:${meetsMin ? '#15803D' : '#0F172A'}">${team.squad.length}/${st.rules.maxSquad}</strong> · ${escapeHtml(capLabel)}: ${team.legendaryCount}/${st.rules.maxLegendaries}</span>
+            ${isLeading ? '<span class="tag-lead">LEADING</span>' : `<span>Max: ${formatMoney(maxBid)}</span>`}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  if (!lot) return;
+
+  // 2. Pot Header + Up Next + Role Scarcity Alert
+  const upNext = st.queue.slice(0, 3);
+  const scarcity = getPoolScarcity(st);
+  const roleRem = scarcity[lot.pokemon.role] || 0;
+  const scarcityLabel = roleRem <= 4 ? `Only ${roleRem} ${lot.pokemon.role}s left in pool` : `${roleRem} ${lot.pokemon.role}s remaining`;
+
+  el.potHeader.innerHTML = `
+    <div class="pot-badge">
+      <span>${lot.isAccelerated ? '⚡ Accelerated Unsold Round' : escapeHtml(lot.potName)}</span>
+      <span style="opacity:0.65;">| Base ${formatMoney(lot.basePrice)}</span>
+      <span class="scarcity-chip">${scarcityLabel}</span>
+    </div>
+    <div class="up-next-strip">
+      <span>Up Next:</span>
+      ${
+        upNext.length > 0
+          ? upNext.map((q) => `<span class="up-next-chip">${escapeHtml(q.pokemon.name)}</span>`).join('')
+          : '<span class="up-next-chip">Final Lots</span>'
+      }
+    </div>
+  `;
+
+  // 3. Center Stage Spotlight Card + Telemetry
+  const mon = lot.pokemon;
+  const highestTeam = st.teams.find((t) => t.id === lot.highestBidderId);
+  const sLabels = st.rules.statLabels || ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'];
+  const mLabels = st.rules.metaLabels || ['Ability', 'Signature Move'];
+  const statEntries = [
+    [sLabels[0], mon.stats.hp, '#4ADE80'],
+    [sLabels[1], mon.stats.atk, '#FB7185'],
+    [sLabels[2], mon.stats.def, '#FBBF24'],
+    [sLabels[3], mon.stats.spa, '#38BDF8'],
+    [sLabels[4], mon.stats.spd, '#A78BFA'],
+    [sLabels[5], mon.stats.spe, '#F472B6'],
+  ];
+
+  const circumference = 2 * Math.PI * 54;
+  const ratio = Math.max(0, Math.min(1, lot.timeLeft / Math.max(1, lot.maxTime)));
+
+  const rtmTeam = lot.status === 'RTM_OFFER' ? st.teams.find((t) => t.id === lot.rtmTeamId) : null;
+  const isMyRtm = rtmTeam && rtmTeam.id === appState.myTeamId;
+
+  const gavelOverlayHtml =
+    lot.status === 'RTM_OFFER'
+      ? `<div class="gavel-overlay">
+          <div class="rtm-box">
+            <h3>⚡ RIGHT TO MATCH (RTM)</h3>
+            <p>
+              <strong>${escapeHtml(highestTeam?.name || '')}</strong> won <strong>${escapeHtml(mon.name)}</strong> at <strong>${formatMoney(lot.currentBid)}</strong>.<br/>
+              ${
+                isMyRtm
+                  ? `Use your RTM Card (${mon.region} home region) to sign ${escapeHtml(mon.name)} at ${formatMoney(lot.currentBid)}?`
+                  : `Waiting for ${escapeHtml(rtmTeam?.name || '')} to decide on RTM...`
+              }
+            </p>
+            ${
+              isMyRtm
+                ? `<div class="rtm-actions">
+                    <button id="btn-rtm-use" class="btn-primary" type="button">Use RTM (${formatMoney(lot.currentBid)})</button>
+                    <button id="btn-rtm-decline" class="btn-pass" type="button">Decline</button>
+                  </div>`
+                : ''
+            }
+          </div>
+        </div>`
+      : '';
+
+  el.spotlightStage.innerHTML = `
+    ${gavelOverlayHtml}
+    <div class="mon-spotlight-card">
+      <div class="mon-card-top">
+        <div>
+          <div class="mon-dex">#${String(mon.dex).padStart(4, '0')} · ${escapeHtml(mon.region)}</div>
+          <div class="mon-name-row">
+            <h2 class="mon-name">${escapeHtml(mon.name)}</h2>
+            ${mon.shiny ? '<span class="shiny-pill">✨ RARE</span>' : ''}
+            ${mon.isLegendary ? `<span class="legend-pill">★ ${escapeHtml((st.rules.capLabel || 'LEGEND').toUpperCase())}</span>` : ''}
+          </div>
+          <div class="type-row">
+            ${mon.types
+              .map((t) => {
+                const tc = BADGE_COLORS[t] || BADGE_COLORS.Normal;
+                return `<span class="type-pill" style="background:${tc.bg};color:${tc.text}">${t}</span>`;
+              })
+              .join('')}
+            <span class="role-pill">${escapeHtml(mon.role)}</span>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;">
+          <div class="ovr-badge">
+            <span class="ovr-num">${mon.ovr}</span>
+            <span class="ovr-lbl">OVR · ${mon.bst}</span>
+          </div>
+          <button id="btn-mon-details" class="btn-details-pill" type="button">Full Details</button>
+        </div>
+      </div>
+
+      <div class="mon-art-wrap">
+        <img
+          class="mon-art-img"
+          ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')}
+          alt="${escapeHtml(mon.name)}"
+        />
+      </div>
+
+      <div class="mon-meta-strip">
+        <div class="mon-meta-box">
+          <span>${escapeHtml(mLabels[0])}</span>
+          <strong>${escapeHtml(mon.ability)}</strong>
+        </div>
+        <div class="mon-meta-box">
+          <span>${escapeHtml(mLabels[1])}</span>
+          <strong>${escapeHtml(mon.signatureMove)}</strong>
+        </div>
+      </div>
+
+      <div class="stat-bars">
+        ${statEntries
+          .map(
+            ([lbl, val, color]) => `
+          <div class="stat-row">
+            <span class="stat-lbl">${lbl}</span>
+            <div class="stat-track">
+              <div class="stat-fill" style="width:${Math.min(100, Math.round((val / 160) * 100))}%;background:${color}"></div>
+            </div>
+            <span class="stat-val">${val}</span>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    </div>
+
+    <div class="telemetry-card">
+      <div class="timer-ring-wrap">
+        <svg class="timer-svg" viewBox="0 0 120 120">
+          <circle class="timer-track" cx="60" cy="60" r="54"></circle>
+          <circle
+            id="timer-ring-progress"
+            class="timer-progress"
+            cx="60" cy="60" r="54"
+            style="stroke-dasharray:${circumference};stroke-dashoffset:${circumference * (1 - ratio)}"
+          ></circle>
+        </svg>
+        <div class="timer-center">
+          <div id="timer-sec-val" class="timer-sec">${Math.max(0, Math.ceil(lot.timeLeft))}s</div>
+          <div class="timer-lbl">Clock</div>
+        </div>
+      </div>
+
+      <div class="current-bid-box">
+        <div class="bid-label">${lot.currentBid > 0 ? 'Current Highest Bid' : 'Opening Base Price'}</div>
+        <div class="bid-amount">${formatMoney(lot.currentBid > 0 ? lot.currentBid : lot.basePrice)}</div>
+        <div class="bidder-pill" style="${highestTeam ? `border:1.5px solid ${highestTeam.color};color:${highestTeam.color}` : ''}">
+          ${
+            highestTeam
+              ? `${renderTeamBadgeHtml(highestTeam, st.rules.categoryId || 'pokemon', 22)} ${escapeHtml(highestTeam.name)}`
+              : 'Awaiting Opening Bid'
+          }
+        </div>
+        <div class="timer-linear-track">
+          <div id="timer-linear-fill" class="timer-linear-fill" style="width:${Math.round(ratio * 100)}%"></div>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);margin-bottom:6px;">Recent Bids</div>
+        <div class="bid-history-mini">
+          ${
+            lot.bidHistory.length > 0
+              ? lot.bidHistory
+                  .slice(0, 6)
+                  .map(
+                    (b) => `
+                <div class="bid-hist-item">
+                  <span><strong style="color:${b.teamColor}">${b.teamShort}</strong> placed bid</span>
+                  <strong style="font-family:var(--font-mono)">${formatMoney(b.amount)}</strong>
+                </div>
+              `
+                  )
+                  .join('')
+              : `<div style="font-size:0.76rem;color:var(--text-muted);text-align:center;padding:8px;">No bids placed yet</div>`
+          }
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-rtm-use')?.addEventListener('click', () => handleRtmDecision('use'));
+  document.getElementById('btn-rtm-decline')?.addEventListener('click', () => handleRtmDecision('decline'));
+  document.getElementById('btn-mon-details')?.addEventListener('click', () => {
+    openDetailsModal(mon, st.rules.categoryId || 'pokemon', {
+      statusLabel: lot.currentBid > 0 ? `Current Bid: ${formatMoney(lot.currentBid)}` : `Base Price: ${formatMoney(lot.basePrice)}`,
+      rules: st.rules,
+    });
+  });
+
+  updateTimerUI();
+
+  // Gently prefetch only the 1 immediate next lot image
+  const nextUp = st.queue[0];
+  if (nextUp) {
+    const preImg = new Image();
+    preImg.referrerPolicy = 'no-referrer';
+    preImg.src = getItemArtwork(nextUp.pokemon, st.rules.categoryId || 'pokemon', nextUp.pokemon.shiny);
+  }
+
+  // Prefetch next 3 lot images cleanly
+  for (const nextLot of st.queue.slice(0, 3)) {
+    const preImg = new Image();
+    preImg.referrerPolicy = 'no-referrer';
+    preImg.src = getItemArtwork(nextLot.pokemon, st.rules.categoryId || 'pokemon', nextLot.pokemon.shiny);
+  }
+
+  // 4. Bid Action Bar
+  const myTeam = st.teams.find((t) => t.id === appState.myTeamId);
+  const nextBid = getRequiredNextBid(lot);
+  const jump50L = roundCr(nextBid + 0.5);
+  const jump1Cr = roundCr(nextBid + 1.0);
+
+  const canMain = lot.status === 'ACTIVE' && canTeamBidOnLot(myTeam, lot, st.rules, nextBid);
+  const canJump50L = lot.status === 'ACTIVE' && canTeamBidOnLot(myTeam, lot, st.rules, jump50L);
+  const canJump1Cr = lot.status === 'ACTIVE' && canTeamBidOnLot(myTeam, lot, st.rules, jump1Cr);
+  const myPassed = lot.passedTeamIds?.includes(myTeam?.id);
+  const myMaxBid = getMaxAllowedBid(myTeam, st.rules);
+
+  el.bidControls.innerHTML = `
+    <div class="bid-controls-main">
+      <button id="btn-bid-main" class="btn-primary btn-bid-main" type="button" ${!canMain.ok ? 'disabled' : ''}>
+        ${
+          lot.highestBidderId === myTeam?.id
+            ? `✓ Leading at ${formatMoney(lot.currentBid)}`
+            : `🔨 ${lot.currentBid > 0 ? 'BID' : 'OPEN BID'} ${formatMoney(nextBid)}`
+        }
+      </button>
+      <button id="btn-jump-50l" class="btn-jump" type="button" ${!canJump50L.ok ? 'disabled' : ''}>
+        +50L (${formatMoney(jump50L)})
+      </button>
+      <button id="btn-jump-1cr" class="btn-jump" type="button" ${!canJump1Cr.ok ? 'disabled' : ''}>
+        +1Cr (${formatMoney(jump1Cr)})
+      </button>
+      <button id="btn-pass-lot" class="btn-pass" type="button" ${lot.status !== 'ACTIVE' || myPassed || lot.highestBidderId === myTeam?.id ? 'disabled' : ''}>
+        ${myPassed ? 'Passed' : 'Pass (P)'}
+      </button>
+    </div>
+    <div class="bid-controls-foot">
+      <span>
+        Purse: <strong style="color:var(--primary)">${formatMoney(myTeam?.purse || 0)}</strong> ·
+        Max Bid: <strong style="color:var(--blue)">${formatMoney(myMaxBid)}</strong> ·
+        RTM: <strong>${myTeam?.rtmCards || 0}</strong>
+        ${!canMain.ok && lot.status === 'ACTIVE' ? ` · <span style="color:var(--red)">${escapeHtml(canMain.reason)}</span>` : ''}
+      </span>
+      <span><kbd>Space</kbd> Bid · <kbd>P</kbd> Pass · Step: +${formatMoney(getNextBidIncrement(lot.currentBid || lot.basePrice))}</span>
+    </div>
+  `;
+
+  document.getElementById('btn-bid-main')?.addEventListener('click', () => handleHumanBid(nextBid));
+  document.getElementById('btn-jump-50l')?.addEventListener('click', () => handleHumanBid(jump50L));
+  document.getElementById('btn-jump-1cr')?.addEventListener('click', () => handleHumanBid(jump1Cr));
+  document.getElementById('btn-pass-lot')?.addEventListener('click', handleHumanPass);
+
+  // 5. Right Panel
+  renderRightPanel();
+}
+
+async function handleHumanBid(amount) {
+  if (appState.isMultiplayer) {
+    try {
+      await mpClient.placeBid(amount);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  } else {
+    // Unpass if human decides to jump back in
+    const lot = appState.auction?.currentLot;
+    if (lot?.passedTeamIds) {
+      lot.passedTeamIds = lot.passedTeamIds.filter((id) => id !== appState.myTeamId);
+    }
+    executeLocalBid(appState.myTeamId, amount);
+  }
+}
+
+async function handleHumanPass() {
+  if (appState.isMultiplayer) {
+    try {
+      await mpClient.passLot();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    return;
+  }
+
+  const st = appState.auction;
+  const lot = st?.currentLot;
+  if (!lot || lot.status !== 'ACTIVE') return;
+  if (lot.highestBidderId === appState.myTeamId) return;
+
+  if (!lot.passedTeamIds.includes(appState.myTeamId)) {
+    lot.passedTeamIds.push(appState.myTeamId);
+  }
+  pushLocalFeed('system', `You passed on ${lot.pokemon.name}.`);
+
+  // If no AI wants to bid, resolve rapidly so player doesn't wait!
+  if (!pickAiBidder(st)) {
+    lot.timeLeft = Math.min(lot.timeLeft, 0.9);
+  }
+  renderAuctionFull();
+}
+
+// ================= RIGHT PANEL RENDERER =================
+function renderRightPanel() {
+  const st = appState.auction;
+  if (!st) return;
+
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === appState.activeRightTab);
+  });
+
+  if (appState.activeRightTab === 'squad') {
+    const myTeam = st.teams.find((t) => t.id === appState.myTeamId) || st.teams[0];
+    const analysis = analyzeSquad(myTeam, st.rules);
+    const rolesList = st.rules.roles || [];
+
+    el.rightPanelBody.innerHTML = `
+      <div class="synergy-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            ${renderTeamBadgeHtml(myTeam, st.rules.categoryId || 'pokemon', 26)}
+            <strong style="font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(myTeam.name)} Squad</strong>
+          </div>
+          <span class="badge-muted" style="color:var(--blue);background:var(--blue-soft);">Power ${analysis.powerScore}</span>
+        </div>
+        <div class="synergy-metrics">
+          <div class="metric-mini"><strong>${analysis.avgOvr || '--'}</strong><span>Avg OVR</span></div>
+          <div class="metric-mini"><strong>${analysis.offensiveCoverageCount}/18</strong><span>Synergy</span></div>
+          <div class="metric-mini"><strong>${myTeam.squad.length}/${st.rules.minSquad}</strong><span>Min Squad</span></div>
+        </div>
+        <div style="font-size:0.68rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Role Coverage</div>
+        <div class="role-checklist">
+          ${rolesList.map((r) => `<span class="role-chip ${analysis.rolesCovered.includes(r) ? 'covered' : ''}">${escapeHtml(r)}</span>`).join('')}
+        </div>
+        ${
+          analysis.sharedWeaknesses.length > 0
+            ? `<div style="margin-top:9px;font-size:0.74rem;color:var(--red);">⚠ Shared weakness: ${analysis.sharedWeaknesses.map((w) => w.type).join(', ')}</div>`
+            : ''
+        }
+      </div>
+
+      <div class="squad-mini-list">
+        ${
+          myTeam.squad.length > 0
+            ? myTeam.squad
+                .map(
+                  (mon) => `
+              <div class="squad-mon-row" data-inspect-dex="${mon.dex}" style="cursor:pointer;">
+                <div class="squad-mon-left">
+                  <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
+                  <div>
+                    <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''} ${mon.isLegendary ? '★' : ''}</div>
+                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role} · OVR ${mon.ovr}</div>
+                  </div>
+                </div>
+                <div class="squad-mon-price">${formatMoney(mon.pricePaid)}${mon.retained ? ' (R)' : ''}</div>
+              </div>
+            `
+                )
+                .join('')
+            : `<div style="text-align:center;color:var(--text-muted);font-size:0.84rem;padding:24px 10px;">Your squad is empty. Place a bid to make your first signing!</div>`
+        }
+      </div>
+    `;
+    el.rightPanelBody.querySelectorAll('[data-inspect-dex]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const mon = myTeam.squad.find((m) => m.dex === Number(row.dataset.inspectDex));
+        if (mon) openDetailsModal(mon, st.rules.categoryId || 'pokemon', { statusLabel: `Signed for ${formatMoney(mon.pricePaid)}`, rules: st.rules });
+      });
+    });
+    return;
+  }
+
+  if (appState.activeRightTab === 'teams') {
+    const inspectId = appState.selectedInspectTeamId || st.teams[0].id;
+    const target = st.teams.find((t) => t.id === inspectId) || st.teams[0];
+    const analysis = analyzeSquad(target, st.rules);
+
+    el.rightPanelBody.innerHTML = `
+      <select id="sel-inspect-team" class="select-input">
+        ${st.teams
+          .map(
+            (t) => `<option value="${t.id}" ${t.id === target.id ? 'selected' : ''}>${escapeHtml(t.name)} (${t.squad.length} mons · ${formatMoney(t.purse)})</option>`
+          )
+          .join('')}
+      </select>
+      <div class="synergy-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.84rem;gap:8px;">
+          <span style="display:flex;align-items:center;gap:7px;">
+            ${renderTeamBadgeHtml(target, st.rules.categoryId || 'pokemon', 24)}
+            <span>Manager: <strong>${escapeHtml(target.ownerName)}</strong></span>
+          </span>
+          <span>Power: <strong style="color:var(--blue)">${analysis.powerScore}</strong></span>
+        </div>
+      </div>
+      <div class="squad-mini-list">
+        ${
+          target.squad.length > 0
+            ? target.squad
+                .map(
+                  (mon) => `
+              <div class="squad-mon-row">
+                <div class="squad-mon-left">
+                  <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
+                  <div>
+                    <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''}</div>
+                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role} · OVR ${mon.ovr}</div>
+                  </div>
+                </div>
+                <div class="squad-mon-price">${formatMoney(mon.pricePaid)}</div>
+              </div>
+            `
+                )
+                .join('')
+            : `<div style="text-align:center;color:var(--text-muted);font-size:0.82rem;padding:20px;">No signings yet</div>`
+        }
+      </div>
+    `;
+
+    document.getElementById('sel-inspect-team')?.addEventListener('change', (e) => {
+      appState.selectedInspectTeamId = e.target.value;
+      renderRightPanel();
+    });
+    return;
+  }
+
+  // Feed & Chat
+  const existingChatInput = document.getElementById('inp-chat');
+  const prevDraft = existingChatInput ? existingChatInput.value : '';
+
+  el.rightPanelBody.innerHTML = `
+    <div class="feed-list">
+      ${st.feed
+        .map(
+          (f) => `
+        <div class="feed-item ${f.type}">
+          <div>${escapeHtml(f.text)}</div>
+          <span class="feed-ts">${escapeHtml(f.ts)}</span>
+        </div>
+      `
+        )
+        .join('')}
+    </div>
+    <form id="chat-form" class="chat-form">
+      <input id="inp-chat" class="input-text" maxlength="140" placeholder="Send chat or trash talk..." value="${escapeHtml(prevDraft)}" />
+      <button class="btn-secondary" type="submit">Send</button>
+    </form>
+  `;
+
+  document.getElementById('chat-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById('inp-chat');
+    const text = inp?.value.trim();
+    if (!text) return;
+    inp.value = '';
+    if (appState.isMultiplayer) {
+      try {
+        await mpClient.sendChat(text);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    } else {
+      const me = st.teams.find((t) => t.id === appState.myTeamId);
+      pushLocalFeed('chat', `${me?.ownerName || 'You'}: "${text}"`);
+      renderRightPanel();
+    }
+  });
+}
+
+// ================= FINALE RENDERER =================
+function recordSeasonHistory(st, topWin) {
+  if (!topWin || topWin.winProb <= 0) return;
+  try {
+    const key = 'pokeauction_season_history';
+    const prev = JSON.parse(localStorage.getItem(key) || '{}');
+    const catId = st.rules.categoryId || 'pokemon';
+    prev[catId] = {
+      categoryId: catId,
+      categoryName: st.rules.categoryName || 'Pokémon',
+      winnerName: topWin.team.name,
+      ownerName: topWin.team.ownerName,
+      color: topWin.team.color,
+      winProb: topWin.winProb,
+      powerScore: topWin.analysis.powerScore,
+      soldCount: topWin.count,
+    };
+    localStorage.setItem(key, JSON.stringify(prev));
+  } catch {}
+}
+
+function getSeasonHistory() {
+  try {
+    return Object.values(JSON.parse(localStorage.getItem('pokeauction_season_history') || '{}'));
+  } catch {
+    return [];
+  }
+}
+
+function renderFinale() {
+  const st = appState.auction;
+  if (!st) return;
+  clearPersonalWinRate();
+  const result = simulateChampionship(st.teams, st.rules);
+  const winRates = computeLiveWinProbabilities(st.teams, st.rules);
+  const roleCategories = computeRoleCategoryWinRates(st.teams, st.rules);
+  const winMap = new Map(winRates.map((w) => [w.team.id, w]));
+  const topWin = winRates[0];
+  const champ = topWin && topWin.winProb > 0 ? topWin.team : result.champion;
+  const champRate = topWin ? topWin.winProb : 0;
+
+  recordSeasonHistory(st, topWin);
+  const seasonList = getSeasonHistory();
+
+  el.viewFinale.innerHTML = `
+    <div class="finale-banner">
+      <div class="lobby-kicker">🏆 Final Overall Winner — ${escapeHtml(st.rules.categoryName || 'Pokémon')}</div>
+      ${champ ? `<div style="display:flex;justify-content:center;margin:10px 0 6px;">${renderTeamBadgeHtml(champ, st.rules.categoryId || 'pokemon', 60)}</div>` : ''}
+      <h1 style="color:${champ?.color || '#0F172A'}">${escapeHtml(champ?.name || 'League Champion')} ${champRate > 0 ? `(${champRate}% Overall Win Rate)` : ''}</h1>
+      <p style="color:var(--text-secondary);">Managed by <strong>${escapeHtml(champ?.ownerName || '')}</strong> · ${champ?.squad.length || 0} sold signings · Remaining Purse ${formatMoney(champ?.purse || 0)}</p>
+      <div style="margin-top:16px;">
+        <button id="btn-new-auction" class="btn-primary" type="button">🔄 Start New Auction</button>
+      </div>
+    </div>
+
+    <div class="awards-grid">
+      <div class="award-card">
+        <div class="award-kicker">🔨 Golden Gavel (Top Signing)</div>
+        ${
+          result.awards.goldenGavel
+            ? `<div style="font-weight:800;font-size:1.1rem;">${escapeHtml(result.awards.goldenGavel.name)} — ${formatMoney(result.awards.goldenGavel.pricePaid)}</div>
+               <div style="color:var(--text-secondary);font-size:0.82rem;margin-top:4px;">Signed by ${escapeHtml(result.awards.goldenGavel.teamName)} (OVR ${result.awards.goldenGavel.ovr})</div>`
+            : '<div>—</div>'
+        }
+      </div>
+      <div class="award-card">
+        <div class="award-kicker">💎 Moneyball Steal (Best Value)</div>
+        ${
+          result.awards.moneyballSteal
+            ? `<div style="font-weight:800;font-size:1.1rem;">${escapeHtml(result.awards.moneyballSteal.name)} — ${formatMoney(result.awards.moneyballSteal.pricePaid)}</div>
+               <div style="color:var(--text-secondary);font-size:0.82rem;margin-top:4px;">OVR ${result.awards.moneyballSteal.ovr} gem for ${escapeHtml(result.awards.moneyballSteal.teamName)}</div>`
+            : '<div>—</div>'
+        }
+      </div>
+      <div class="award-card">
+        <div class="award-kicker">🧬 Best Squad Synergy</div>
+        ${
+          result.awards.bestSynergy
+            ? `<div style="font-weight:800;font-size:1.1rem;">${escapeHtml(result.awards.bestSynergy.name)}</div>
+               <div style="color:var(--text-secondary);font-size:0.82rem;margin-top:4px;">Balanced role &amp; trait matrix</div>`
+            : '<div>—</div>'
+        }
+      </div>
+    </div>
+
+    <div class="lobby-card" style="margin-bottom:18px;">
+      <div class="section-title">
+        <span>Win Rate in All Role Categories (${escapeHtml(st.rules.categoryName || 'Pokémon')})</span>
+        <span class="badge-muted">Sold Characters Only</span>
+      </div>
+      <div class="cat-winrate-grid">
+        ${roleCategories
+          .map(
+            (rc) => `
+          <div class="cat-winrate-card">
+            <div class="cat-winrate-head">
+              <span>${escapeHtml(rc.role)}</span>
+              <span class="badge-muted" style="${rc.winner ? `background:#DCFCE7;color:#15803D;` : ''}">
+                ${rc.winner ? `${escapeHtml(rc.winner.short)} (${rc.winnerProb}%)` : 'No Buys'}
+              </span>
+            </div>
+            <div class="squad-mini-list">
+              ${rc.teams
+                .map(
+                  (t) => `
+                <div style="display:flex;justify-content:space-between;font-size:0.74rem;">
+                  <span style="color:${t.winProb > 0 ? 'var(--text-main)' : 'var(--text-muted)'};font-weight:${t.winProb === rc.winnerProb && t.winProb > 0 ? '700' : '500'};">
+                    ${escapeHtml(t.team.short)} (${t.count})
+                  </span>
+                  <strong style="font-family:var(--font-mono);color:${t.winProb > 0 ? 'var(--primary)' : 'var(--text-muted)'}">${t.winProb}%</strong>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    </div>
+
+    <div class="finale-grid">
+      <div class="lobby-card">
+        <div class="section-title"><span>Final Overall Win Rates (Sold Characters Only)</span></div>
+        <div class="squad-mini-list">
+          ${winRates
+            .map(
+              (w) => `
+            <div class="odds-row ${w.rank === 1 && w.winProb > 0 ? 'is-fav' : ''}">
+              <div class="odds-row-head">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div class="team-badge" style="width:24px;height:24px;font-size:0.62rem;background:${w.team.color}">#${w.rank}</div>
+                  ${renderTeamBadgeHtml(w.team, st.rules.categoryId || 'pokemon', 30)}
+                  <div>
+                    <div style="font-weight:700;font-size:0.86rem;">${escapeHtml(w.team.name)} ${w.team.id === appState.myTeamId ? '(You)' : ''}</div>
+                    <div style="font-size:0.71rem;color:var(--text-muted);">${w.count} sold · Power ${w.analysis.powerScore} · Avg OVR ${w.analysis.avgOvr || '--'}</div>
+                  </div>
+                </div>
+                <strong style="font-family:var(--font-mono);font-size:1rem;color:${w.winProb > 0 && w.rank === 1 ? 'var(--primary)' : 'var(--text-main)'}">${w.winProb}%</strong>
+              </div>
+              <div class="odds-bar-track">
+                <div class="odds-bar-fill" style="width:${w.winProb}%;background:${w.team.color}"></div>
+              </div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="lobby-card">
+        <div class="section-title"><span>Championship Playoffs</span></div>
+        ${
+          result.matches.length > 0
+            ? result.matches
+                .map(
+                  (m) => `
+                <div class="match-card">
+                  <div class="match-head">
+                    <span>${escapeHtml(m.stage)}</span>
+                    <span>Winner: ${escapeHtml(m.winner.short)} (${winMap.get(m.winner.id)?.winProb ?? 0}% Win Rate)</span>
+                  </div>
+                  <div class="match-teams">
+                    <span style="color:${m.winner.id === m.teamA.id ? '#15803D' : 'var(--text-secondary)'}">${escapeHtml(m.teamA.name)} (${m.scoreA})</span>
+                    <span style="font-size:0.8rem;color:var(--text-muted);">vs</span>
+                    <span style="color:${m.winner.id === m.teamB.id ? '#15803D' : 'var(--text-secondary)'}">${escapeHtml(m.teamB.name)} (${m.scoreB})</span>
+                  </div>
+                  <div class="match-highlights">
+                    ${m.highlights.map((h) => `<div>• ${escapeHtml(h)}</div>`).join('')}
+                  </div>
+                </div>
+              `
+                )
+                .join('')
+            : `<div style="color:var(--text-muted);font-size:0.85rem;padding:16px 0;">Single franchise draft completed.</div>`
+        }
+      </div>
+    </div>
+
+    ${
+      seasonList.length > 0
+        ? `<div class="lobby-card" style="margin-top:18px;">
+            <div class="section-title">
+              <span>All Universes Completed — Overall Category Winners</span>
+              <button id="btn-reset-season" class="btn-secondary" style="padding:5px 10px;font-size:0.74rem;" type="button">Reset History</button>
+            </div>
+            <div class="cat-winrate-grid">
+              ${seasonList
+                .map(
+                  (s) => `
+                <div class="cat-winrate-card">
+                  <div class="cat-winrate-head">
+                    <span>${escapeHtml(s.categoryName)}</span>
+                    <strong style="color:var(--primary);font-family:var(--font-mono);">${s.winProb}%</strong>
+                  </div>
+                  <div style="font-weight:700;font-size:0.86rem;color:${s.color}">${escapeHtml(s.winnerName)}</div>
+                  <div style="font-size:0.72rem;color:var(--text-muted);">Manager: ${escapeHtml(s.ownerName)} · Power ${s.powerScore}</div>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>`
+        : ''
+    }
+  `;
+
+  document.getElementById('btn-new-auction')?.addEventListener('click', exitToLobby);
+  document.getElementById('btn-reset-season')?.addEventListener('click', () => {
+    try {
+      localStorage.removeItem('pokeauction_season_history');
+    } catch {}
+    renderFinale();
+  });
+}
+
+// ================= CHARACTER DETAILS & ALL CHARACTERS POOL MODALS =================
+function openDetailsModal(mon, categoryId = 'pokemon', opts = {}) {
+  const cat = getCategoryConfig(categoryId);
+  const rules = opts.rules || { statLabels: cat.statLabels, metaLabels: cat.metaLabels, capLabel: cat.capLabel };
+  const sLabels = rules.statLabels || cat.statLabels;
+  const mLabels = rules.metaLabels || cat.metaLabels;
+  const statEntries = [
+    [sLabels[0], mon.stats.hp, '#4ADE80'],
+    [sLabels[1], mon.stats.atk, '#FB7185'],
+    [sLabels[2], mon.stats.def, '#FBBF24'],
+    [sLabels[3], mon.stats.spa, '#38BDF8'],
+    [sLabels[4], mon.stats.spd, '#A78BFA'],
+    [sLabels[5], mon.stats.spe, '#F472B6'],
+  ];
+  const rtmHome = cat.franchises.find((f) => f.homeRegions?.includes(mon.region));
+
+  el.detailsModalTitle.textContent = `${mon.name} — Complete Details`;
+  el.detailsModalBody.innerHTML = `
+    <div class="details-hero">
+      <img
+        class="details-art"
+        ${buildImgAttrs(mon, categoryId)}
+        alt="${escapeHtml(mon.name)}"
+      />
+      <div>
+        <div class="mon-dex">#${String(mon.dex).padStart(4, '0')} · ${escapeHtml(mon.region)} · ${escapeHtml(cat.name)}</div>
+        <h3 style="font-size:1.35rem;font-weight:800;margin:3px 0 6px;">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''}</h3>
+        <div class="type-row" style="margin-bottom:10px;">
+          ${mon.types
+            .map((t) => {
+              const tc = BADGE_COLORS[t] || BADGE_COLORS.Normal;
+              return `<span class="type-pill" style="background:${tc.bg};color:${tc.text}">${t}</span>`;
+            })
+            .join('')}
+          <span class="role-pill">${escapeHtml(mon.role)}</span>
+          ${mon.isLegendary ? `<span class="legend-pill">★ ${escapeHtml((rules.capLabel || 'LEGEND').toUpperCase())}</span>` : ''}
+        </div>
+        <div style="font-size:0.84rem;color:var(--text-secondary);">
+          <strong>OVR ${mon.ovr}</strong> (Total ${mon.bst}) · Base: <strong>${formatMoney(mon.basePrice)}</strong>
+          ${opts.statusLabel ? ` · <span style="color:var(--blue);font-weight:700;">${escapeHtml(opts.statusLabel)}</span>` : ''}
+        </div>
+        ${rtmHome ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Home Franchise (RTM Eligible): <strong>${escapeHtml(rtmHome.name)}</strong></div>` : ''}
+      </div>
+    </div>
+
+    <div class="mon-meta-strip">
+      <div class="mon-meta-box"><span>${escapeHtml(mLabels[0])}</span><strong>${escapeHtml(mon.ability)}</strong></div>
+      <div class="mon-meta-box"><span>${escapeHtml(mLabels[1])}</span><strong>${escapeHtml(mon.signatureMove)}</strong></div>
+    </div>
+
+    <div class="stat-bars">
+      ${statEntries
+        .map(
+          ([lbl, val, color]) => `
+        <div class="stat-row">
+          <span class="stat-lbl">${lbl}</span>
+          <div class="stat-track"><div class="stat-fill" style="width:${Math.min(100, Math.round((val / 160) * 100))}%;background:${color}"></div></div>
+          <span class="stat-val">${val}</span>
+        </div>
+      `
+        )
+        .join('')}
+    </div>
+  `;
+  el.detailsModal.classList.remove('hidden');
+}
+
+function buildPoolCatalog() {
+  const st = appState.auction;
+  if (st && appState.view === 'AUCTION') {
+    const catId = st.rules.categoryId || 'pokemon';
+    const cat = getCategoryConfig(catId);
+    const items = [];
+    const seen = new Set();
+
+    if (st.currentLot) {
+      seen.add(st.currentLot.pokemon.dex);
+      items.push({ mon: st.currentLot.pokemon, status: 'live', label: 'Live Now', basePrice: st.currentLot.basePrice });
+    }
+    for (const q of st.queue) {
+      if (!seen.has(q.pokemon.dex)) {
+        seen.add(q.pokemon.dex);
+        items.push({ mon: q.pokemon, status: 'avail', label: `Available · ${formatMoney(q.basePrice)}`, basePrice: q.basePrice });
+      }
+    }
+    for (const u of st.unsoldPool || []) {
+      if (!seen.has(u.pokemon.dex)) {
+        seen.add(u.pokemon.dex);
+        items.push({ mon: u.pokemon, status: 'unsold', label: 'Unsold (Returning)', basePrice: u.basePrice });
+      }
+    }
+    for (const t of st.teams) {
+      for (const m of t.squad) {
+        if (!seen.has(m.dex)) {
+          seen.add(m.dex);
+          items.push({ mon: m, status: 'sold', label: `${t.short} · ${formatMoney(m.pricePaid)}`, basePrice: m.basePrice });
+        }
+      }
+    }
+    for (const p of cat.pool) {
+      if (!seen.has(p.dex)) {
+        seen.add(p.dex);
+        items.push({ mon: p, status: 'avail', label: `Reserve Pool · ${formatMoney(p.basePrice)}`, basePrice: p.basePrice });
+      }
+    }
+    return { cat, items, inAuction: true };
+  }
+
+  const activeCatId = appState.playMode === 'join' ? (appState.lobby.joinCategoryId || appState.lobby.categoryId) : appState.lobby.categoryId;
+  const cat = getCategoryConfig(activeCatId);
+  const items = cat.pool.map((p) => ({
+    mon: p,
+    status: 'avail',
+    label: `Base ${formatMoney(p.basePrice)}`,
+    basePrice: p.basePrice,
+  }));
+  return { cat, items, inAuction: false };
+}
+
+function renderPoolModalBody() {
+  const { cat, items, inAuction } = buildPoolCatalog();
+  const q = appState.poolSearch.trim().toLowerCase();
+  const filtered = items.filter((entry) => {
+    if (appState.poolFilter !== 'all' && entry.status !== appState.poolFilter) return false;
+    if (q) {
+      const hay = `${entry.mon.name} ${entry.mon.role} ${entry.mon.types.join(' ')} ${entry.mon.region}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  el.poolModalTitle.textContent = `${cat.icon} ${cat.name} — All Characters (${filtered.length})`;
+  el.poolModalBody.innerHTML = `
+    <div class="pool-toolbar">
+      <input id="inp-pool-search" class="input-text" placeholder="Search name, role, trait, region..." value="${escapeHtml(appState.poolSearch)}" />
+      <div class="pool-filters">
+        <button class="pool-filter-btn ${appState.poolFilter === 'all' ? 'active' : ''}" data-pfilter="all" type="button">All (${items.length})</button>
+        <button class="pool-filter-btn ${appState.poolFilter === 'avail' ? 'active' : ''}" data-pfilter="avail" type="button">Available</button>
+        ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'sold' ? 'active' : ''}" data-pfilter="sold" type="button">Sold</button>` : ''}
+        ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'unsold' ? 'active' : ''}" data-pfilter="unsold" type="button">Unsold</button>` : ''}
+      </div>
+    </div>
+    <div class="pool-grid">
+      ${filtered
+        .map(
+          (entry) => `
+        <button type="button" class="pool-card" data-pool-dex="${entry.mon.dex}">
+          <img
+            class="pool-thumb"
+            ${buildImgAttrs(entry.mon, cat.id)}
+            alt="${escapeHtml(entry.mon.name)}"
+          />
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(entry.mon.name)} ${entry.mon.isLegendary ? '★' : ''}</div>
+            <div style="font-size:0.71rem;color:var(--text-muted);">${escapeHtml(entry.mon.role)} · OVR ${entry.mon.ovr}</div>
+            <span class="status-tag ${entry.status}">${escapeHtml(entry.label)}</span>
+          </div>
+        </button>
+      `
+        )
+        .join('')}
+    </div>
+  `;
+
+  const inp = document.getElementById('inp-pool-search');
+  inp?.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart;
+    appState.poolSearch = e.target.value;
+    renderPoolModalBody();
+    const reInp = document.getElementById('inp-pool-search');
+    if (reInp) {
+      reInp.focus();
+      reInp.setSelectionRange(pos, pos);
+    }
+  });
+
+  el.poolModalBody.querySelectorAll('[data-pfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.poolFilter = btn.dataset.pfilter;
+      renderPoolModalBody();
+    });
+  });
+
+  el.poolModalBody.querySelectorAll('[data-pool-dex]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = items.find((it) => it.mon.dex === Number(btn.dataset.poolDex));
+      if (target) openDetailsModal(target.mon, cat.id, { statusLabel: target.label });
+    });
+  });
+}
+
+function openPoolModal() {
+  appState.poolFilter = 'all';
+  appState.poolSearch = '';
+  renderPoolModalBody();
+  el.poolModal.classList.remove('hidden');
+}
+
+// ================= GLOBAL EVENTS & KEYBOARD =================
+function exitToLobby() {
+  stopSoloLoop();
+  clearPersonalWinRate();
+  mpClient.disconnect();
+  clearMpSession();
+  appState.isMultiplayer = false;
+  appState.room = null;
+  appState.auction = null;
+  switchView('LOBBY');
+  renderLobby();
+}
+
+el.btnExit.addEventListener('click', exitToLobby);
+
+el.btnFinishEarly.addEventListener('click', async () => {
+  const st = appState.auction;
+  if (!st) return;
+  if (!allTeamsMeetMinimum(st.teams, st.rules)) {
+    const proceed = confirm('Some franchises have not reached the minimum squad size yet. Simulate Championship anyway?');
+    if (!proceed) return;
+  }
+  if (appState.isMultiplayer) {
+    try {
+      await mpClient.finishEarly();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  } else {
+    finishAuctionToFinale();
+  }
+});
+
+el.btnSound.addEventListener('click', () => {
+  const muted = soundEngine.toggleMute();
+  el.soundIcon.textContent = muted ? '🔇' : '🔊';
+  el.soundLabel.textContent = muted ? 'Muted' : 'Sound';
+});
+
+el.btnPool.addEventListener('click', openPoolModal);
+el.btnClosePool.addEventListener('click', () => el.poolModal.classList.add('hidden'));
+el.poolModal.addEventListener('click', (e) => {
+  if (e.target === el.poolModal) el.poolModal.classList.add('hidden');
+});
+
+el.btnCloseDetails.addEventListener('click', () => el.detailsModal.classList.add('hidden'));
+el.detailsModal.addEventListener('click', (e) => {
+  if (e.target === el.detailsModal) el.detailsModal.classList.add('hidden');
+});
+
+el.btnRules.addEventListener('click', () => el.rulesModal.classList.remove('hidden'));
+el.btnCloseRules.addEventListener('click', () => el.rulesModal.classList.add('hidden'));
+el.rulesModal.addEventListener('click', (e) => {
+  if (e.target === el.rulesModal) el.rulesModal.classList.add('hidden');
+});
+
+document.querySelectorAll('.tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    appState.activeRightTab = btn.dataset.tab;
+    renderRightPanel();
+  });
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'm' || e.key === 'M') {
+    el.btnSound.click();
+    return;
+  }
+  if (appState.view !== 'AUCTION') return;
+  const lot = appState.auction?.currentLot;
+  if (!lot || lot.status !== 'ACTIVE') return;
+
+  if (e.code === 'Space') {
+    e.preventDefault();
+    const nextBid = getRequiredNextBid(lot);
+    handleHumanBid(nextBid);
+  } else if (e.key === 'p' || e.key === 'P') {
+    e.preventDefault();
+    handleHumanPass();
+  }
+});
+
+// Boot (supports ?room=CODE invite links and session reconnect)
+async function boot() {
+  const params = new URLSearchParams(window.location.search);
+  const urlRoom = params.get('room');
+  if (urlRoom) {
+    appState.playMode = 'join';
+    appState.lobby.joinCode = urlRoom.toUpperCase();
+    switchView('LOBBY');
+    renderLobby();
+    await refreshOpenRooms();
+    await inspectAndSelectRoom(urlRoom);
+    return;
+  }
+
+  try {
+    const savedRaw = sessionStorage.getItem('pokeauction_mp');
+    if (savedRaw) {
+      const saved = JSON.parse(savedRaw);
+      if (saved?.code && saved?.playerId) {
+        const room = await mpClient.fetchRoom(saved.code);
+        if (room.players.some((p) => p.id === saved.playerId)) {
+          mpClient.code = saved.code;
+          mpClient.playerId = saved.playerId;
+          appState.isMultiplayer = true;
+          appState.myTeamId = saved.teamId;
+          appState.room = room;
+          bindMultiplayerHandlers();
+          mpClient.connectStream();
+          if (room.status === 'LOBBY') {
+            switchView('WAITING');
+            renderWaitingRoom();
+            return;
+          }
+          if (room.status === 'AUCTION' && room.auction) {
+            appState.auction = room.auction;
+            switchView('AUCTION');
+            renderAuctionFull();
+            return;
+          }
+        }
+      }
+    }
+  } catch {
+    clearMpSession();
+  }
+
+  switchView('LOBBY');
+  renderLobby();
+}
+
+boot();

@@ -1,0 +1,763 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+import {
+  MIN_BASE_PRICE,
+  allTeamsFull,
+  canTeamBidOnLot,
+  createInitialAuctionState,
+  findEligibleRtmTeam,
+  formatMoney,
+  roundCr,
+} from './public/js/engine/auction.js';
+import { getAiQuip, pickAiBidder, shouldAiUseRtm } from './public/js/engine/ai.js';
+import { getCategoryConfig, pickRandomPowerfulEmblem } from './public/js/data/categories.js';
+
+function resolvePlayerFranchise(categoryId, franchiseId, rawName, rawEmblemDex, excludeDexSet = null) {
+  const cat = getCategoryConfig(categoryId);
+  const base = cat.franchises.find((f) => f.id === franchiseId) || cat.franchises[0];
+  const franchiseName = String(rawName || '').trim().slice(0, 28) || base.name;
+  const parsedDex = Number(rawEmblemDex);
+  const validDex = Number.isFinite(parsedDex) && cat.pool.some((p) => p.dex === parsedDex)
+    ? parsedDex
+    : pickRandomPowerfulEmblem(categoryId, excludeDexSet);
+  return { franchiseName, emblemDex: validDex };
+}
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const PORT = Number(process.env.PORT || 4000);
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+const ROOMS_FILE = path.join(os.tmpdir(), 'pokeauction-rooms.json');
+const IMG_CACHE_DIR = path.join(os.tmpdir(), 'pokeauction-img-cache');
+const IMG_MEM_CACHE = new Map();
+const MAX_IMG_MEM_ITEMS = 220;
+const rooms = new Map();
+
+function setImgMemCache(key, value) {
+  if (IMG_MEM_CACHE.size >= MAX_IMG_MEM_ITEMS) {
+    const oldestKey = IMG_MEM_CACHE.keys().next().value;
+    if (oldestKey) IMG_MEM_CACHE.delete(oldestKey);
+  }
+  IMG_MEM_CACHE.set(key, value);
+}
+
+try {
+  fs.mkdirSync(IMG_CACHE_DIR, { recursive: true });
+} catch {}
+
+const ALLOWED_IMG_HOSTS = new Set([
+  'static.wikia.nocookie.net',
+  'upload.wikimedia.org',
+  'thumb.wikimedia.org',
+  'raw.githubusercontent.com',
+]);
+
+async function handleImageProxy(reqUrl, res) {
+  const target = reqUrl.searchParams.get('url');
+  if (!target) {
+    res.writeHead(400);
+    return res.end('Missing url');
+  }
+  let parsed;
+  try {
+    parsed = new URL(target);
+  } catch {
+    res.writeHead(400);
+    return res.end('Invalid url');
+  }
+  if (!ALLOWED_IMG_HOSTS.has(parsed.hostname)) {
+    res.writeHead(403);
+    return res.end('Host not allowed');
+  }
+
+  const key = crypto.createHash('sha1').update(target).digest('hex');
+  if (IMG_MEM_CACHE.has(key)) {
+    const cached = IMG_MEM_CACHE.get(key);
+    res.writeHead(200, { 'Content-Type': cached.ct, 'Cache-Control': 'public, max-age=86400' });
+    return res.end(cached.buf);
+  }
+
+  const diskPath = path.join(IMG_CACHE_DIR, key);
+  const metaPath = `${diskPath}.ct`;
+  if (fs.existsSync(diskPath) && fs.existsSync(metaPath)) {
+    const ct = fs.readFileSync(metaPath, 'utf8');
+    const buf = fs.readFileSync(diskPath);
+    setImgMemCache(key, { ct, buf });
+    res.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'public, max-age=86400' });
+    return res.end(buf);
+  }
+
+  try {
+    const upstream = await fetch(target, {
+      headers: {
+        'User-Agent': 'PokeAuctionGameBot/1.0 (https://github.com/thenameisyash17/AUCTION; auction-game-proxy)',
+        Accept: 'image/*,*/*;q=0.8',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!upstream.ok) {
+      res.writeHead(upstream.status);
+      return res.end('Upstream error');
+    }
+    const ct = upstream.headers.get('content-type') || 'image/jpeg';
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    setImgMemCache(key, { ct, buf });
+    try {
+      fs.writeFileSync(diskPath, buf);
+      fs.writeFileSync(metaPath, ct);
+    } catch {}
+    res.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'public, max-age=86400' });
+    return res.end(buf);
+  } catch {
+    res.writeHead(502);
+    return res.end('Image fetch failed');
+  }
+}
+
+function saveRooms() {
+  try {
+    const list = [];
+    for (const r of rooms.values()) {
+      list.push({
+        code: r.code,
+        status: r.status,
+        hostId: r.hostId,
+        config: r.config,
+        players: r.players,
+        auction: r.auction,
+        createdAt: r.createdAt || Date.now(),
+      });
+    }
+    fs.writeFileSync(ROOMS_FILE, JSON.stringify(list));
+  } catch {
+    // Ignore persistence write errors
+  }
+}
+
+function loadRooms() {
+  try {
+    if (!fs.existsSync(ROOMS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(ROOMS_FILE, 'utf8'));
+    const cutoff = Date.now() - 6 * 60 * 60 * 1000;
+    for (const item of raw || []) {
+      if ((item.createdAt || 0) < cutoff) continue;
+      if (rooms.has(item.code)) continue;
+      rooms.set(item.code, {
+        ...item,
+        clients: new Set(),
+        lastTickAt: Date.now(),
+        lastBroadcastAt: 0,
+        aiCooldownUntil: 0,
+      });
+    }
+  } catch {
+    // Ignore corrupted cache
+  }
+}
+
+loadRooms();
+
+// SSE heartbeat (15s) keeps Render/proxy connections alive + cleans up stale idle rooms
+setInterval(() => {
+  const staleCutoff = Date.now() - 6 * 60 * 60 * 1000;
+  for (const [code, room] of rooms.entries()) {
+    for (const res of room.clients) {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        room.clients.delete(res);
+      }
+    }
+    if ((room.createdAt || 0) < staleCutoff && room.clients.size === 0) {
+      rooms.delete(code);
+    }
+  }
+}, 15000);
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return rooms.has(code) ? generateRoomCode() : code;
+}
+
+function nowTimeStr() {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function pushFeed(auctionState, type, text) {
+  auctionState.feed.unshift({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    text,
+    ts: nowTimeStr(),
+  });
+  if (auctionState.feed.length > 60) {
+    auctionState.feed.length = 60;
+  }
+}
+
+function serializeRoom(room) {
+  return {
+    code: room.code,
+    status: room.status, // LOBBY | AUCTION | FINISHED
+    hostId: room.hostId,
+    config: room.config,
+    players: room.players,
+    auction: room.auction,
+  };
+}
+
+function broadcastRoom(room) {
+  const payload = `data: ${JSON.stringify(serializeRoom(room))}\n\n`;
+  for (const res of room.clients) {
+    try {
+      res.write(payload);
+    } catch {
+      room.clients.delete(res);
+    }
+  }
+}
+
+function advanceToNextLot(room) {
+  const st = room.auction;
+  if (!st) return;
+
+  if (allTeamsFull(st.teams, st.rules)) {
+    st.phase = 'FINISHED';
+    st.currentLot = null;
+    room.status = 'FINISHED';
+    pushFeed(st, 'system', 'All franchise squads are full! Entering Championship Finale.');
+    broadcastRoom(room);
+    return;
+  }
+
+  let nextItem = st.queue.shift() || null;
+
+  if (!nextItem && !st.acceleratedStarted && st.unsoldPool.length > 0) {
+    st.acceleratedStarted = true;
+    st.queue = st.unsoldPool.map((item) => ({
+      ...item,
+      basePrice: Math.max(MIN_BASE_PRICE, roundCr(item.basePrice * 0.75)),
+      isAccelerated: true,
+    }));
+    st.unsoldPool = [];
+    pushFeed(st, 'system', `Accelerated Unsold Round begins! ${st.queue.length} Pokémon return at 75% base price.`);
+    nextItem = st.queue.shift() || null;
+  }
+
+  if (!nextItem) {
+    st.phase = 'FINISHED';
+    st.currentLot = null;
+    room.status = 'FINISHED';
+    pushFeed(st, 'system', 'Auction pool complete! Proceeding to Championship Simulation.');
+    broadcastRoom(room);
+    return;
+  }
+
+  st.currentLot = {
+    ...nextItem,
+    currentBid: 0,
+    highestBidderId: null,
+    bidHistory: [],
+    passedTeamIds: [],
+    timeLeft: st.rules.timerInitial,
+    maxTime: st.rules.timerInitial,
+    status: 'ACTIVE',
+  };
+  room.aiCooldownUntil = Date.now() + 950;
+  broadcastRoom(room);
+}
+
+function finalizeSale(room, winner) {
+  const st = room.auction;
+  const lot = st?.currentLot;
+  if (!lot || !winner) return;
+
+  winner.purse = roundCr(winner.purse - lot.currentBid);
+  winner.squad.push({
+    ...lot.pokemon,
+    pricePaid: lot.currentBid,
+    retained: false,
+  });
+  if (lot.pokemon.isLegendary) winner.legendaryCount += 1;
+  lot.highestBidderId = winner.id;
+  lot.status = 'SOLD';
+  pushFeed(st, 'sold', `SOLD! ${lot.pokemon.name} joins ${winner.name} for ${formatMoney(lot.currentBid)}.`);
+  if (!winner.isHuman && Math.random() < 0.6) {
+    pushFeed(st, 'chat', getAiQuip('sold', winner, lot));
+  }
+
+  st.lotsCompleted += 1;
+  saveRooms();
+  broadcastRoom(room);
+
+  setTimeout(() => {
+    if (rooms.has(room.code) && room.status === 'AUCTION') {
+      advanceToNextLot(room);
+    }
+  }, 450);
+}
+
+function resolveCurrentLot(room) {
+  const st = room.auction;
+  const lot = st?.currentLot;
+  if (!lot) return;
+
+  if (lot.status === 'RTM_OFFER') {
+    const originalWinner = st.teams.find((t) => t.id === lot.highestBidderId);
+    finalizeSale(room, originalWinner);
+    return;
+  }
+
+  if (lot.status !== 'ACTIVE') return;
+
+  if (lot.highestBidderId) {
+    const winner = st.teams.find((t) => t.id === lot.highestBidderId);
+    const rtmTeam = findEligibleRtmTeam(st, lot, winner.id);
+
+    if (rtmTeam) {
+      if (rtmTeam.isHuman) {
+        lot.status = 'RTM_OFFER';
+        lot.rtmTeamId = rtmTeam.id;
+        lot.timeLeft = 6;
+        lot.maxTime = 6;
+        pushFeed(st, 'system', `RTM ALERT! ${rtmTeam.name} can match ${formatMoney(lot.currentBid)} for ${lot.pokemon.name}!`);
+        broadcastRoom(room);
+        return;
+      }
+      if (shouldAiUseRtm(rtmTeam, lot, st)) {
+        rtmTeam.rtmCards -= 1;
+        pushFeed(st, 'bid', `⚡ RTM USED! ${rtmTeam.name} matches ${formatMoney(lot.currentBid)} to reclaim ${lot.pokemon.name}!`);
+        finalizeSale(room, rtmTeam);
+        return;
+      }
+    }
+
+    finalizeSale(room, winner);
+  } else {
+    lot.status = 'UNSOLD';
+    if (!lot.isAccelerated) {
+      st.unsoldPool.push({
+        lotId: lot.lotId,
+        potId: lot.potId,
+        potName: 'Accelerated Round',
+        pokemon: lot.pokemon,
+        basePrice: lot.basePrice,
+      });
+    }
+    pushFeed(st, 'unsold', `UNSOLD: ${lot.pokemon.name} goes unbid at ${formatMoney(lot.basePrice)}.`);
+    st.lotsCompleted += 1;
+    broadcastRoom(room);
+
+    setTimeout(() => {
+      if (rooms.has(room.code) && room.status === 'AUCTION') {
+        advanceToNextLot(room);
+      }
+    }, 450);
+  }
+}
+
+function placeRoomBid(room, teamId, amount) {
+  const st = room.auction;
+  const lot = st?.currentLot;
+  if (!lot || lot.status !== 'ACTIVE') return { ok: false, reason: 'No active lot' };
+
+  const team = st.teams.find((t) => t.id === teamId);
+  const check = canTeamBidOnLot(team, lot, st.rules, amount);
+  if (!check.ok) return check;
+
+  lot.currentBid = amount;
+  lot.highestBidderId = team.id;
+  lot.bidHistory.unshift({
+    teamId: team.id,
+    teamShort: team.short,
+    teamColor: team.color,
+    amount,
+    ts: nowTimeStr(),
+  });
+  lot.timeLeft = Math.max(lot.timeLeft, st.rules.timerReset);
+  lot.maxTime = Math.max(lot.maxTime, st.rules.timerReset);
+
+  pushFeed(st, 'bid', `${team.name} bid ${formatMoney(amount)} for ${lot.pokemon.name}`);
+  if (!team.isHuman && lot.bidHistory.length >= 4 && Math.random() < 0.25) {
+    pushFeed(st, 'chat', getAiQuip('war', team, lot));
+  }
+
+  room.aiCooldownUntil = Date.now() + 750 + Math.floor(Math.random() * 650);
+  broadcastRoom(room);
+  return { ok: true };
+}
+
+// Global 250ms tick loop for active multiplayer rooms
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    if (room.status !== 'AUCTION' || !room.auction?.currentLot) continue;
+    const lot = room.auction.currentLot;
+    if (lot.status !== 'ACTIVE' && lot.status !== 'RTM_OFFER') continue;
+
+    // AI bidding evaluation (only during ACTIVE)
+    if (lot.status === 'ACTIVE' && now >= (room.aiCooldownUntil || 0)) {
+      const aiMove = pickAiBidder(room.auction);
+      if (aiMove) {
+        placeRoomBid(room, aiMove.teamId, aiMove.amount);
+        continue;
+      } else {
+        room.aiCooldownUntil = now + 900;
+      }
+    }
+
+    // Decrement timer
+    const elapsed = (now - (room.lastTickAt || now)) / 1000;
+    room.lastTickAt = now;
+    lot.timeLeft = Math.max(0, Number((lot.timeLeft - elapsed).toFixed(2)));
+
+    if (lot.timeLeft <= 0) {
+      resolveCurrentLot(room);
+    } else {
+      // Broadcast timer ticks smoothly every ~500ms
+      if (now - (room.lastBroadcastAt || 0) >= 450) {
+        room.lastBroadcastAt = now;
+        broadcastRoom(room);
+      }
+    }
+  }
+}, 250);
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 1e6) reject(new Error('Payload too large'));
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data));
+}
+
+const server = http.createServer(async (req, res) => {
+  const host = req.headers.host || 'localhost';
+  const url = new URL(req.url || '/', `http://${host}`);
+  const pathname = url.pathname;
+
+  if (req.method === 'GET' && (pathname === '/healthz' || pathname === '/api/health')) {
+    return sendJson(res, 200, { ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) });
+  }
+
+  // API Routes
+  if (pathname.startsWith('/api/')) {
+    try {
+      if (req.method === 'GET' && pathname === '/api/img') {
+        return await handleImageProxy(url, res);
+      }
+
+      if (req.method === 'GET' && pathname === '/api/rooms') {
+        loadRooms();
+        const openRooms = [];
+        for (const r of rooms.values()) {
+          if (r.status === 'LOBBY') {
+            openRooms.push({
+              code: r.code,
+              categoryId: r.config.categoryId || 'pokemon',
+              formatId: r.config.formatId,
+              modeId: r.config.modeId,
+              includeAi: r.config.includeAi !== false,
+              playerCount: r.players.length,
+              maxPlayers: r.config.franchiseCount,
+              hostName: r.players.find((p) => p.isHost)?.name || 'Host',
+              takenFranchiseIds: r.players.map((p) => p.franchiseId),
+            });
+          }
+        }
+        return sendJson(res, 200, { rooms: openRooms });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/rooms') {
+        const body = await readJsonBody(req);
+        const code = generateRoomCode();
+        const playerId = crypto.randomUUID();
+        const hostName = String(body.hostName || 'Host').trim().slice(0, 20) || 'Host';
+        const franchiseId = String(body.franchiseId || 'kanto');
+        const config = {
+          categoryId: String(body.categoryId || 'pokemon'),
+          formatId: body.formatId || 'quick',
+          modeId: body.modeId || 'mega',
+          franchiseCount: Math.min(8, Math.max(2, Number(body.franchiseCount || 6))),
+          includeAi: body.includeAi !== false,
+        };
+        const { franchiseName, emblemDex } = resolvePlayerFranchise(
+          config.categoryId,
+          franchiseId,
+          body.franchiseName,
+          body.emblemDex
+        );
+        const room = {
+          code,
+          status: 'LOBBY',
+          hostId: playerId,
+          config,
+          players: [{ id: playerId, name: hostName, franchiseId, franchiseName, emblemDex, isHost: true }],
+          auction: null,
+          clients: new Set(),
+          lastTickAt: Date.now(),
+          lastBroadcastAt: 0,
+          aiCooldownUntil: 0,
+          createdAt: Date.now(),
+        };
+        rooms.set(code, room);
+        saveRooms();
+        return sendJson(res, 201, { code, playerId, room: serializeRoom(room) });
+      }
+
+      const matchRoom = pathname.match(/^\/api\/rooms\/([^/]+)(\/.*)?$/i);
+      if (matchRoom) {
+        const code = decodeURIComponent(matchRoom[1]).replace(/[^A-Z0-9]/gi, '').toUpperCase();
+        const sub = matchRoom[2] || '';
+        if (!rooms.has(code)) loadRooms();
+        const room = rooms.get(code);
+        if (!room) return sendJson(res, 404, { error: 'Room not found' });
+
+        if (req.method === 'GET' && sub === '') {
+          return sendJson(res, 200, serializeRoom(room));
+        }
+
+        if (req.method === 'GET' && sub === '/stream') {
+          req.socket?.setTimeout?.(0);
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+          });
+          res.flushHeaders?.();
+          room.clients.add(res);
+          res.write(`data: ${JSON.stringify(serializeRoom(room))}\n\n`);
+          req.on('close', () => {
+            room.clients.delete(res);
+          });
+          return;
+        }
+
+        const body = await readJsonBody(req);
+
+        if (req.method === 'POST' && sub === '/join') {
+          if (room.status !== 'LOBBY') {
+            return sendJson(res, 400, { error: 'Auction already started' });
+          }
+          if (room.players.length >= room.config.franchiseCount) {
+            return sendJson(res, 400, { error: 'Room is full' });
+          }
+          const playerName = String(body.playerName || 'Player').trim().slice(0, 20) || 'Player';
+          const franchiseId = String(body.franchiseId || 'johto');
+          if (room.players.some((p) => p.franchiseId === franchiseId)) {
+            return sendJson(res, 400, { error: 'Franchise already claimed by another player' });
+          }
+          const playerId = crypto.randomUUID();
+          const usedDex = new Set(room.players.map((p) => p.emblemDex).filter(Boolean));
+          const { franchiseName, emblemDex } = resolvePlayerFranchise(
+            room.config.categoryId,
+            franchiseId,
+            body.franchiseName,
+            body.emblemDex,
+            usedDex
+          );
+          room.players.push({ id: playerId, name: playerName, franchiseId, franchiseName, emblemDex, isHost: false });
+          saveRooms();
+          broadcastRoom(room);
+          return sendJson(res, 200, { code, playerId, room: serializeRoom(room) });
+        }
+
+        if (req.method === 'POST' && sub === '/franchise') {
+          if (room.status !== 'LOBBY') {
+            return sendJson(res, 400, { error: 'Auction already started' });
+          }
+          const player = room.players.find((p) => p.id === body.playerId);
+          if (!player) return sendJson(res, 403, { error: 'Player not found in room' });
+          const usedDex = new Set(room.players.filter((p) => p.id !== player.id).map((p) => p.emblemDex).filter(Boolean));
+          const { franchiseName, emblemDex } = resolvePlayerFranchise(
+            room.config.categoryId,
+            player.franchiseId,
+            body.franchiseName !== undefined ? body.franchiseName : player.franchiseName,
+            body.emblemDex !== undefined ? body.emblemDex : player.emblemDex,
+            usedDex
+          );
+          player.franchiseName = franchiseName;
+          player.emblemDex = emblemDex;
+          saveRooms();
+          broadcastRoom(room);
+          return sendJson(res, 200, { ok: true, room: serializeRoom(room) });
+        }
+
+        if (req.method === 'POST' && sub === '/start') {
+          if (body.playerId !== room.hostId) {
+            return sendJson(res, 403, { error: 'Only host can start auction' });
+          }
+          room.auction = createInitialAuctionState({
+            ...room.config,
+            multiplayerPlayers: room.players,
+          });
+          room.status = 'AUCTION';
+          room.lastTickAt = Date.now();
+          room.aiCooldownUntil = Date.now() + 1200;
+          saveRooms();
+          broadcastRoom(room);
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && sub === '/bid') {
+          if (room.status !== 'AUCTION') return sendJson(res, 400, { error: 'Not in auction' });
+          const team = room.auction.teams.find((t) => t.playerId === body.playerId);
+          if (!team) return sendJson(res, 403, { error: 'Player team not found' });
+          const result = placeRoomBid(room, team.id, Number(body.amount));
+          if (!result.ok) return sendJson(res, 400, { error: result.reason });
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && sub === '/rtm') {
+          if (room.status !== 'AUCTION' || room.auction?.currentLot?.status !== 'RTM_OFFER') {
+            return sendJson(res, 400, { error: 'No active RTM offer' });
+          }
+          const lot = room.auction.currentLot;
+          const rtmTeam = room.auction.teams.find((t) => t.playerId === body.playerId);
+          if (!rtmTeam || rtmTeam.id !== lot.rtmTeamId) {
+            return sendJson(res, 403, { error: 'Not authorized for this RTM' });
+          }
+          if (body.decision === 'use') {
+            rtmTeam.rtmCards = Math.max(0, (rtmTeam.rtmCards || 0) - 1);
+            pushFeed(room.auction, 'bid', `⚡ RTM USED! ${rtmTeam.name} matches ${formatMoney(lot.currentBid)} for ${lot.pokemon.name}!`);
+            finalizeSale(room, rtmTeam);
+          } else {
+            const origWinner = room.auction.teams.find((t) => t.id === lot.highestBidderId);
+            pushFeed(room.auction, 'system', `${rtmTeam.name} declined RTM on ${lot.pokemon.name}.`);
+            finalizeSale(room, origWinner);
+          }
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && sub === '/pass') {
+          if (room.status !== 'AUCTION' || !room.auction?.currentLot) {
+            return sendJson(res, 400, { error: 'No active lot' });
+          }
+          const team = room.auction.teams.find((t) => t.playerId === body.playerId);
+          if (!team) return sendJson(res, 403, { error: 'Player team not found' });
+          const lot = room.auction.currentLot;
+          if (!lot.passedTeamIds.includes(team.id)) {
+            lot.passedTeamIds.push(team.id);
+          }
+          const humanTeams = room.auction.teams.filter((t) => t.isHuman);
+          const allHumansPassed = humanTeams.every(
+            (t) => lot.passedTeamIds.includes(t.id) || lot.highestBidderId === t.id
+          );
+          if (allHumansPassed && !pickAiBidder(room.auction)) {
+            lot.timeLeft = Math.min(lot.timeLeft, 1.2);
+          }
+          broadcastRoom(room);
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && sub === '/chat') {
+          if (!room.auction) return sendJson(res, 400, { error: 'Auction not started' });
+          const player = room.players.find((p) => p.id === body.playerId);
+          const text = String(body.text || '').trim().slice(0, 140);
+          if (player && text) {
+            pushFeed(room.auction, 'chat', `${player.name}: "${text}"`);
+            broadcastRoom(room);
+          }
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && sub === '/finish') {
+          if (body.playerId !== room.hostId) {
+            return sendJson(res, 403, { error: 'Only host can finish' });
+          }
+          if (room.auction) {
+            room.auction.phase = 'FINISHED';
+            room.auction.currentLot = null;
+          }
+          room.status = 'FINISHED';
+          broadcastRoom(room);
+          return sendJson(res, 200, { ok: true });
+        }
+      }
+
+      return sendJson(res, 404, { error: 'API endpoint not found' });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message || 'Bad request' });
+    }
+  }
+
+  // Static file serving
+  let relPath = pathname === '/' ? '/index.html' : pathname;
+  relPath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
+  const filePath = path.join(PUBLIC_DIR, relPath);
+
+  if (!filePath.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+
+  fs.readFile(filePath, (err, content) => {
+    if (err) {
+      res.writeHead(404);
+      return res.end('Not Found');
+    }
+    const ext = path.extname(filePath);
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-store',
+    });
+    res.end(content);
+  });
+});
+
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.error(`\nPort ${PORT} is already in use — the PokéAuction server may already be running!`);
+    console.error(`Try opening http://localhost:${PORT} in your browser, or run with another port (e.g. set PORT=4001&& npm start).\n`);
+    process.exit(1);
+  }
+  throw err;
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`PokéAuction server running locally: http://127.0.0.1:${PORT}`);
+  const nets = os.networkInterfaces();
+  for (const iface of Object.values(nets)) {
+    for (const addr of iface || []) {
+      if (addr.family === 'IPv4' && !addr.internal) {
+        console.log(`Open on Mobile & PC (same Wi-Fi): http://${addr.address}:${PORT}`);
+      }
+    }
+  }
+});

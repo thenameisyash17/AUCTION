@@ -1,0 +1,19 @@
+{
+  "name": "pokebid-arena",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Multi-Universe Franchise Auction Game (Pokémon, Marvel, DC, Ben 10, Telugu TFI, Pan India Movies) with INR bidding, RTM & Live Multiplayer",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thenameisyash17/AUCTION.git"
+  },
+  "keywords": ["pokemon", "auction", "game", "ipl-auction", "multiplayer", "marvel", "dc", "ben10", "tfi"],
+  "license": "MIT"
+}

@@ -1,0 +1,349 @@
+import { deriveFranchiseShort, getCategoryConfig, pickRandomPowerfulEmblem } from '../data/categories.js';
+
+export const MIN_BASE_PRICE = 0.5; // ₹50 Lakhs (0.50 Cr)
+
+export const FORMAT_PRESETS = {
+  quick: {
+    id: 'quick',
+    name: 'Battle Six (Fast)',
+    description: '6–8 Pokémon battle squad · ₹60 Cr purse',
+    minSquad: 6,
+    maxSquad: 8,
+    maxLegendaries: 2,
+    startingPurse: 60.0,
+    potLimit: 8,
+  },
+  standard: {
+    id: 'standard',
+    name: 'Premier League',
+    description: '8–10 Pokémon franchise · ₹85 Cr purse',
+    minSquad: 8,
+    maxSquad: 10,
+    maxLegendaries: 2,
+    startingPurse: 85.0,
+    potLimit: 10,
+  },
+  mega: {
+    id: 'mega',
+    name: 'Mega Auction (IPL)',
+    description: '10–14 Pokémon deep squad · ₹110 Cr purse',
+    minSquad: 10,
+    maxSquad: 14,
+    maxLegendaries: 3,
+    startingPurse: 110.0,
+    potLimit: 12,
+  },
+};
+
+export const MODE_PRESETS = {
+  mega: {
+    id: 'mega',
+    name: 'Mega Auction',
+    subtitle: 'Fresh slate · 1 RTM Card per franchise',
+    timerInitial: 11,
+    timerReset: 6,
+    retentions: 0,
+    rtmCards: 1,
+  },
+  mini: {
+    id: 'mini',
+    name: 'Mini Auction',
+    subtitle: '2 retained stars + tighter purse · 1 RTM Card',
+    timerInitial: 10,
+    timerReset: 6,
+    retentions: 2,
+    rtmCards: 1,
+  },
+  blitz: {
+    id: 'blitz',
+    name: 'Blitz Auction',
+    subtitle: 'High-speed 7s clock · 4s bid resets',
+    timerInitial: 7,
+    timerReset: 4,
+    retentions: 0,
+    rtmCards: 0,
+  },
+};
+
+// 5-Lakh precision (0.05 Cr)
+export function roundCr(val) {
+  return Math.round(val * 20) / 20;
+}
+
+export const roundHalf = roundCr;
+
+export function formatMoney(crVal) {
+  const num = Number(crVal) || 0;
+  if (num > 0 && num < 1) {
+    const lakhs = Math.round(num * 100);
+    return `₹${lakhs} L`;
+  }
+  return `₹${num.toFixed(2)} Cr`;
+}
+
+// Authentic IPL-style tiered increments in Crores
+export function getNextBidIncrement(currentBid) {
+  if (currentBid < 2.0) return 0.1;   // +₹10 L
+  if (currentBid < 5.0) return 0.2;   // +₹20 L
+  if (currentBid < 15.0) return 0.25; // +₹25 L
+  return 0.5;                         // +₹50 L
+}
+
+export function getRequiredNextBid(lot) {
+  if (!lot) return 0;
+  if (!lot.highestBidderId || lot.currentBid === 0) {
+    return lot.basePrice;
+  }
+  return roundCr(lot.currentBid + getNextBidIncrement(lot.currentBid));
+}
+
+export function getMaxAllowedBid(team, rules) {
+  if (!team || team.squad.length >= rules.maxSquad) return 0;
+  const slotsNeededAfterThis = Math.max(0, rules.minSquad - (team.squad.length + 1));
+  const reserved = slotsNeededAfterThis * MIN_BASE_PRICE;
+  return Math.max(0, roundCr(team.purse - reserved));
+}
+
+export function canTeamBidOnLot(team, lot, rules, amount) {
+  if (!team || !lot) return { ok: false, reason: 'Invalid lot or team' };
+  if (lot.highestBidderId === team.id) return { ok: false, reason: 'You already hold the highest bid' };
+  if (team.squad.length >= rules.maxSquad) return { ok: false, reason: `Squad full (${rules.maxSquad}/${rules.maxSquad})` };
+  if (lot.pokemon.isLegendary && team.legendaryCount >= rules.maxLegendaries) {
+    return { ok: false, reason: `Legendary cap reached (${rules.maxLegendaries}/${rules.maxLegendaries})` };
+  }
+  const minRequired = getRequiredNextBid(lot);
+  if (amount < minRequired) return { ok: false, reason: `Minimum bid is ${formatMoney(minRequired)}` };
+  const maxBid = getMaxAllowedBid(team, rules);
+  if (amount > maxBid) {
+    return { ok: false, reason: `Max bid is ${formatMoney(maxBid)} (₹50 L/slot reserved)` };
+  }
+  return { ok: true };
+}
+
+export function findEligibleRtmTeam(state, lot, winningTeamId) {
+  if (!lot || !winningTeamId) return null;
+  for (const team of state.teams) {
+    if (team.id === winningTeamId) continue;
+    if ((team.rtmCards || 0) <= 0) continue;
+    if (!team.homeRegions?.includes(lot.pokemon.region)) continue;
+    if (team.squad.length >= state.rules.maxSquad) continue;
+    if (lot.pokemon.isLegendary && team.legendaryCount >= state.rules.maxLegendaries) continue;
+    if (getMaxAllowedBid(team, state.rules) < lot.currentBid) continue;
+    return team;
+  }
+  return null;
+}
+
+export function getPoolScarcity(state) {
+  const remaining = [...state.queue, ...(state.unsoldPool || [])];
+  const counts = { Legendary: 0 };
+  for (const r of state.rules?.roles || []) counts[r] = 0;
+  for (const item of remaining) {
+    const role = item.pokemon.role;
+    counts[role] = (counts[role] || 0) + 1;
+    if (item.pokemon.isLegendary) counts.Legendary += 1;
+  }
+  return counts;
+}
+
+function shuffle(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export function buildAuctionQueue(formatId, retainedDexSet = new Set(), categoryId = 'pokemon') {
+  const format = FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick;
+  const cat = getCategoryConfig(categoryId);
+  const queue = [];
+
+  for (const pot of cat.pots) {
+    const inPot = cat.pool.filter((p) => p.pot === pot.id && !retainedDexSet.has(p.dex));
+    const sampled = shuffle(inPot).slice(0, format.potLimit);
+    for (const mon of sampled) {
+      const isShiny = Math.random() < 0.085;
+      const basePrice = isShiny ? roundCr(mon.basePrice * 1.25) : mon.basePrice;
+      queue.push({
+        lotId: `${pot.id}-${mon.dex}`,
+        potId: pot.id,
+        potName: pot.name,
+        pokemon: { ...mon, shiny: isShiny },
+        basePrice,
+        isAccelerated: false,
+      });
+    }
+  }
+  return queue;
+}
+
+export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includeAi = true, formatId = 'quick', modeId = 'mega', humanFranchiseId = null, humanName = 'You', humanFranchiseName = null, humanEmblemDex = null, aiEmblems = null, multiplayerPlayers = null }) {
+  const format = FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick;
+  const mode = MODE_PRESETS[modeId] || MODE_PRESETS.mega;
+  const cat = getCategoryConfig(categoryId);
+  const franchises = cat.franchises;
+  const targetHumanId = humanFranchiseId && franchises.some((f) => f.id === humanFranchiseId) ? humanFranchiseId : franchises[0].id;
+
+  let selectedFranchises = franchises.filter((f) => f.id === targetHumanId);
+  if (includeAi) {
+    const others = franchises.filter((f) => f.id !== targetHumanId);
+    selectedFranchises = [...selectedFranchises, ...others].slice(0, franchiseCount);
+  }
+
+  if (Array.isArray(multiplayerPlayers) && multiplayerPlayers.length > 0) {
+    const chosenIds = new Set(multiplayerPlayers.map((p) => p.franchiseId));
+    if (includeAi) {
+      selectedFranchises = [
+        ...franchises.filter((f) => chosenIds.has(f.id)),
+        ...franchises.filter((f) => !chosenIds.has(f.id)),
+      ].slice(0, franchiseCount);
+    } else {
+      selectedFranchises = franchises.filter((f) => chosenIds.has(f.id));
+    }
+  }
+
+  const retainedDexSet = new Set();
+  const nonLegendPool = shuffle(cat.pool.filter((p) => !p.isLegendary && p.basePrice <= 2.0));
+  const usedEmblemDex = new Set();
+  if (humanEmblemDex) usedEmblemDex.add(Number(humanEmblemDex));
+  if (Array.isArray(multiplayerPlayers)) {
+    multiplayerPlayers.forEach((mp) => {
+      if (mp.emblemDex) usedEmblemDex.add(Number(mp.emblemDex));
+    });
+  }
+
+  const teams = selectedFranchises.map((f) => {
+    const mp = multiplayerPlayers?.find((p) => p.franchiseId === f.id);
+    const isHuman = mp ? true : (!multiplayerPlayers && f.id === targetHumanId);
+    const ownerName = mp ? mp.name : (isHuman ? humanName : f.aiManager);
+    const rawCustomName = mp ? mp.franchiseName : (isHuman ? humanFranchiseName : null);
+    const teamName = String(rawCustomName || f.name).trim().slice(0, 28) || f.name;
+    const teamShort = teamName !== f.name ? deriveFranchiseShort(teamName, f.short) : f.short;
+
+    let emblemDex = mp?.emblemDex
+      ? Number(mp.emblemDex)
+      : (isHuman && humanEmblemDex ? Number(humanEmblemDex) : (aiEmblems?.[f.id] ? Number(aiEmblems[f.id]) : null));
+    if (!emblemDex || !cat.pool.some((p) => p.dex === emblemDex)) {
+      emblemDex = pickRandomPowerfulEmblem(categoryId, usedEmblemDex);
+    }
+    if (emblemDex) usedEmblemDex.add(emblemDex);
+
+    const squad = [];
+    let purse = format.startingPurse;
+    const legendaryCount = 0;
+
+    if (mode.retentions > 0) {
+      const candidates = nonLegendPool.filter(
+        (p) => !retainedDexSet.has(p.dex) && p.types.some((t) => f.preferredTypes.includes(t))
+      );
+      const fallback = nonLegendPool.filter((p) => !retainedDexSet.has(p.dex));
+      const picks = [...candidates, ...fallback].slice(0, mode.retentions);
+
+      for (const mon of picks) {
+        retainedDexSet.add(mon.dex);
+        const pricePaid = roundCr(Math.min(10.0, mon.basePrice * 3.5));
+        purse = roundCr(purse - pricePaid);
+        squad.push({
+          ...mon,
+          shiny: false,
+          pricePaid,
+          retained: true,
+        });
+      }
+    }
+
+    return {
+      id: f.id,
+      name: teamName,
+      short: teamShort,
+      emblemDex,
+      color: f.color,
+      accent: f.accent || f.color,
+      motto: f.motto,
+      aiStyle: f.aiStyle,
+      homeRegions: f.homeRegions,
+      preferredTypes: f.preferredTypes,
+      ownerName,
+      playerId: mp ? mp.id : (isHuman ? 'human' : `ai-${f.id}`),
+      isHuman,
+      purse,
+      startingPurse: format.startingPurse,
+      rtmCards: mode.rtmCards || 0,
+      squad,
+      legendaryCount,
+    };
+  });
+
+  return { teams, retainedDexSet };
+}
+
+export function createInitialAuctionState(config) {
+  const categoryId = config.categoryId || 'pokemon';
+  const cat = getCategoryConfig(categoryId);
+  const format = FORMAT_PRESETS[config.formatId] || FORMAT_PRESETS.quick;
+  const mode = MODE_PRESETS[config.modeId] || MODE_PRESETS.mega;
+  const { teams, retainedDexSet } = createTeams({ ...config, categoryId });
+  const queue = buildAuctionQueue(config.formatId, retainedDexSet, categoryId);
+
+  const firstItem = queue.shift() || null;
+  const currentLot = firstItem
+    ? {
+        ...firstItem,
+        currentBid: 0,
+        highestBidderId: null,
+        bidHistory: [],
+        passedTeamIds: [],
+        timeLeft: mode.timerInitial,
+        maxTime: mode.timerInitial,
+        status: 'ACTIVE', // ACTIVE | RTM_OFFER | SOLD | UNSOLD
+        rtmTeamId: null,
+      }
+    : null;
+
+  return {
+    phase: 'AUCTION',
+    rules: {
+      categoryId: cat.id,
+      categoryName: cat.name,
+      capLabel: cat.capLabel,
+      statLabels: cat.statLabels,
+      metaLabels: cat.metaLabels,
+      roles: cat.roles,
+      formatId: format.id,
+      formatName: format.name,
+      modeId: mode.id,
+      modeName: mode.name,
+      minSquad: format.minSquad,
+      maxSquad: format.maxSquad,
+      maxLegendaries: format.maxLegendaries,
+      startingPurse: format.startingPurse,
+      timerInitial: mode.timerInitial,
+      timerReset: mode.timerReset,
+    },
+    teams,
+    queue,
+    unsoldPool: [],
+    acceleratedStarted: false,
+    currentLot,
+    lotsCompleted: 0,
+    totalInitialLots: queue.length + (firstItem ? 1 : 0),
+    feed: [
+      {
+        id: Date.now(),
+        type: 'system',
+        text: `Welcome to ${cat.name} · ${format.name} (${mode.name})! ${teams.length} franchises enter with ${formatMoney(format.startingPurse)} purse.`,
+        ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      },
+    ],
+  };
+}
+
+export function allTeamsMeetMinimum(teams, rules) {
+  return teams.every((t) => t.squad.length >= rules.minSquad);
+}
+
+export function allTeamsFull(teams, rules) {
+  return teams.every((t) => t.squad.length >= rules.maxSquad);
+}

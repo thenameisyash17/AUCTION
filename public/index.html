@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PokéAuction — Pokémon Premier Auction</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
+
+  <!-- CLEAN BROADCAST TOPBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-pokeball" aria-hidden="true">
+        <span class="pb-top"></span>
+        <span class="pb-band"></span>
+        <span class="pb-core"></span>
+      </div>
+      <div>
+        <div class="brand-title">PokéAuction</div>
+        <div class="brand-sub">Premier Pokémon Franchise Auction</div>
+      </div>
+    </div>
+
+    <div id="topbar-status" class="topbar-status"></div>
+
+    <div class="topbar-actions">
+      <button id="btn-pool" class="btn-header" type="button">All Characters</button>
+      <button id="btn-rules" class="btn-header" type="button">Rules</button>
+      <button id="btn-sound" class="btn-header" type="button">
+        <span id="sound-icon">🔊</span>
+        <span id="sound-label">Sound</span>
+      </button>
+      <button id="btn-finish-early" class="btn-header btn-header-accent hidden" type="button">
+        End &amp; Results
+      </button>
+      <button id="btn-exit" class="btn-header hidden" type="button">Exit</button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main id="app" class="app-container">
+    <section id="view-lobby" class="view-lobby"></section>
+    <section id="view-waiting" class="view-waiting hidden"></section>
+
+    <section id="view-auction" class="view-auction hidden">
+      <!-- LEFT: FRANCHISE PURSE & SQUAD COUNTS -->
+      <aside class="card panel-left">
+        <div class="card-head">
+          <h2>Franchises</h2>
+          <span id="league-cap-pill" class="badge-muted"></span>
+        </div>
+        <div id="franchise-standings" class="franchise-list"></div>
+      </aside>
+
+      <!-- CENTER: PLAYER SPOTLIGHT, TIMER & BIDDING -->
+      <section class="panel-center">
+        <div id="personal-winrate-banner" class="personal-winrate-banner hidden"></div>
+        <div id="pot-header" class="pot-header"></div>
+        <div id="spotlight-stage" class="spotlight-stage"></div>
+        <div id="bid-controls" class="bid-controls"></div>
+      </section>
+
+      <!-- RIGHT: SQUAD, ALL TEAMS, LOG -->
+      <aside class="card panel-right">
+        <div class="tabs-bar">
+          <button class="tab-btn active" data-tab="squad" type="button">My Squad</button>
+          <button class="tab-btn" data-tab="teams" type="button">All Teams</button>
+          <button class="tab-btn" data-tab="feed" type="button">Log & Chat</button>
+        </div>
+        <div id="right-panel-body" class="right-panel-body"></div>
+      </aside>
+    </section>
+
+    <section id="view-finale" class="view-finale hidden"></section>
+  </main>
+
+  <!-- RULES MODAL -->
+  <div id="rules-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Auction Rules & Shortcuts</h2>
+        <button id="btn-close-rules" class="btn-close" aria-label="Close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="rule-grid">
+          <div class="rule-item">
+            <span class="rule-num">1</span>
+            <div>
+              <h3>IPL Rupee Bid Increments</h3>
+              <p>Increments scale automatically: <strong>+₹10 L</strong> under ₹2 Cr, <strong>+₹20 L</strong> (₹2–5 Cr), <strong>+₹25 L</strong> (₹5–15 Cr), and <strong>+₹50 L</strong> above ₹15 Cr.</p>
+            </div>
+          </div>
+          <div class="rule-item">
+            <span class="rule-num">2</span>
+            <div>
+              <h3>Purse Reserve & Max Bid</h3>
+              <p>Your <strong>Max Bid</strong> automatically reserves ₹50 L per remaining mandatory slot so every franchise can complete its minimum squad.</p>
+            </div>
+          </div>
+          <div class="rule-item">
+            <span class="rule-num">3</span>
+            <div>
+              <h3>Right-To-Match (RTM) Card</h3>
+              <p>Each team holds <strong>1 RTM Card</strong> (Mega/Mini). If a rival wins a Pokémon from your franchise's home region, you can match the bid to steal it!</p>
+            </div>
+          </div>
+          <div class="rule-item">
+            <span class="rule-num">4</span>
+            <div>
+              <h3>Legendary Cap & Tough AI</h3>
+              <p>Franchises have a strict Legendary Cap and must balance all 5 battle roles. Rivals bid aggressively on stars & scarce roles.</p>
+            </div>
+          </div>
+        </div>
+        <div class="shortcut-bar">
+          <span><kbd>Space</kbd> Place Bid</span>
+          <span><kbd>P</kbd> Pass Lot</span>
+          <span><kbd>M</kbd> Mute / Unmute</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ALL AVAILABLE CHARACTERS MODAL -->
+  <div id="pool-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="pool-modal-title">All Characters</h2>
+        <button id="btn-close-pool" class="btn-close" aria-label="Close" type="button">✕</button>
+      </div>
+      <div id="pool-modal-body" class="modal-body pool-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- CHARACTER COMPLETE DETAILS MODAL -->
+  <div id="details-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="details-modal-title">Character Details</h2>
+        <button id="btn-close-details" class="btn-close" aria-label="Close" type="button">✕</button>
+      </div>
+      <div id="details-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
