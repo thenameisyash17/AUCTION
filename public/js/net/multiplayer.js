@@ -120,6 +120,10 @@ export class MultiplayerClient {
     return this._post('/chat', { playerId: this.playerId, text });
   }
 
+  async sendReaction(emoji) {
+    return this._post('/react', { playerId: this.playerId, emoji });
+  }
+
   async finishEarly() {
     return this._post('/finish', { playerId: this.playerId });
   }

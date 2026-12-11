@@ -223,6 +223,7 @@ function serializeRoom(room) {
     config: room.config,
     players: room.players,
     auction: room.auction,
+    lastReaction: room.lastReaction && Date.now() - room.lastReaction.ts < 5000 ? room.lastReaction : null,
   };
 }
 
@@ -581,6 +582,12 @@ const server = http.createServer(async (req, res) => {
             return sendJson(res, 400, { error: 'Room is full' });
           }
           const playerName = String(body.playerName || 'Player').trim().slice(0, 20) || 'Player';
+          if (
+            playerName.toLowerCase() === 'yash' &&
+            room.players.some((p) => String(p.name || '').trim().toLowerCase() === 'yash')
+          ) {
+            return sendJson(res, 400, { error: 'Manager name Yash is already in use' });
+          }
           const franchiseId = String(body.franchiseId || 'johto');
           const usedTeamIds = new Set(room.players.map((p) => p.teamId || p.franchiseId));
           let teamId = franchiseId;
@@ -702,6 +709,25 @@ const server = http.createServer(async (req, res) => {
             pushFeed(room.auction, 'chat', `${player.name}: "${text}"`);
             broadcastRoom(room);
           }
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && sub === '/react') {
+          const allowed = new Set(['🔥', '👏', '😂', '😱', '💎']);
+          const emoji = String(body.emoji || '').trim();
+          const player = room.players.find((p) => p.id === body.playerId);
+          if (!player || !allowed.has(emoji)) {
+            return sendJson(res, 400, { error: 'Invalid reaction' });
+          }
+          const team = room.auction?.teams?.find((t) => t.playerId === player.id);
+          room.lastReaction = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            emoji,
+            playerName: player.name,
+            teamColor: team?.color || '#2563EB',
+            ts: Date.now(),
+          };
+          broadcastRoom(room);
           return sendJson(res, 200, { ok: true });
         }
 

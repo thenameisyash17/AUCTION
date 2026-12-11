@@ -2036,3 +2036,207 @@ kbd {
   .bid-history-mini { max-height: 76px; }
   .bid-controls-foot { font-size: 0.69rem; }
 }
+
+/* PRIVATE LIVE ANALYTICS DRAWER */
+.yash-analytics-drawer {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  width: min(390px, calc(100vw - 24px));
+  max-height: min(76vh, 620px);
+  overflow-y: auto;
+  background: #FFFFFF;
+  border: 1.5px solid #0F172A;
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  z-index: 65;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.yash-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.yash-drawer-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.yash-section {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 9px 10px;
+}
+
+.yash-section-label {
+  font-size: 0.67rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.yash-impact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  padding: 4px 0;
+}
+
+.yash-delta-pill {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.yash-delta-pill.pos { background: #DCFCE7; color: #15803D; }
+.yash-delta-pill.zero { background: #E2E8F0; color: #475569; }
+.yash-delta-pill.neg { background: #FEE2E2; color: #B91C1C; }
+
+.yash-odds-line {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 0;
+}
+
+.yash-odds-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .yash-analytics-drawer {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    max-height: 68vh;
+  }
+}
+
+/* CLEAN FLOATING EMOJI REACTIONS (ZERO CLUTTER) */
+.panel-center {
+  position: relative;
+}
+
+.mon-spotlight-card {
+  position: relative;
+}
+
+.mon-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.react-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.btn-react-mini {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.btn-react-mini:hover {
+  background: #FFFFFF;
+  border-color: var(--border-strong);
+  transform: scale(1.06);
+}
+
+.react-popover {
+  position: absolute;
+  right: 0;
+  top: 34px;
+  background: #FFFFFF;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 4px 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  z-index: 30;
+}
+
+.react-emoji-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  border-radius: 999px;
+  font-size: 1.05rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.react-emoji-btn:hover {
+  background: var(--bg-subtle);
+  transform: scale(1.18);
+}
+
+.floating-react-bubble {
+  position: absolute;
+  right: 22px;
+  top: 190px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-main);
+  pointer-events: none;
+  z-index: 25;
+  animation: floatReactionUp 1.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes floatReactionUp {
+  0% { opacity: 0; transform: translateY(10px) scale(0.85); }
+  15% { opacity: 1; transform: translateY(0px) scale(1.04); }
+  75% { opacity: 1; transform: translateY(-70px) scale(1); }
+  100% { opacity: 0; transform: translateY(-108px) scale(0.95); }
+}

@@ -76,7 +76,204 @@ const appState = {
   soloAiCooldown: 0,
   personalWinRate: null,
   personalWinRateTimer: null,
+  adminDrawerOpen: false,
+  reactMenuOpen: false,
+  lastRenderedReactionId: null,
+  lastLocalReactionAt: 0,
 };
+
+function isYashAdmin() {
+  if (appState.isMultiplayer && appState.room) {
+    const me = appState.room.players?.find((p) => p.id === mpClient.playerId);
+    return String(me?.name || '').trim().toLowerCase() === 'yash';
+  }
+  return String(appState.lobby.playerName || '').trim().toLowerCase() === 'yash';
+}
+
+function computeLotWinImpact(st, lot, teamId) {
+  if (!st?.teams || !lot?.pokemon) return null;
+  const beforeRates = computeLiveWinProbabilities(st.teams, st.rules);
+  const beforeEntry = beforeRates.find((r) => r.team.id === teamId);
+  if (!beforeEntry) return null;
+
+  const price = lot.currentBid > 0 ? lot.currentBid : lot.basePrice;
+  const simTeams = st.teams.map((t) => {
+    if (t.id !== teamId) return t;
+    return {
+      ...t,
+      purse: roundCr(Math.max(0, t.purse - price)),
+      legendaryCount: t.legendaryCount + (lot.pokemon.isLegendary ? 1 : 0),
+      squad: [...t.squad, { ...lot.pokemon, pricePaid: price, retained: false }],
+    };
+  });
+
+  const afterRates = computeLiveWinProbabilities(simTeams, st.rules);
+  const afterEntry = afterRates.find((r) => r.team.id === teamId);
+  if (!afterEntry) return null;
+  return {
+    team: beforeEntry.team,
+    beforeProb: beforeEntry.winProb,
+    afterProb: afterEntry.winProb,
+    delta: afterEntry.winProb - beforeEntry.winProb,
+    beforeRank: beforeEntry.rank,
+    afterRank: afterEntry.rank,
+  };
+}
+
+function renderYashAnalyticsDrawer() {
+  const existing = document.getElementById('yash-analytics-drawer');
+  const st = appState.auction;
+  if (appState.view !== 'AUCTION' || !appState.adminDrawerOpen || !isYashAdmin() || !st) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  let drawer = existing;
+  if (!drawer) {
+    drawer = document.createElement('aside');
+    drawer.id = 'yash-analytics-drawer';
+    drawer.className = 'yash-analytics-drawer';
+    document.body.appendChild(drawer);
+  }
+
+  const lot = st.currentLot;
+  const catId = st.rules.categoryId || 'pokemon';
+  const liveRates = computeLiveWinProbabilities(st.teams, st.rules);
+  const roleLeaders = computeRoleCategoryWinRates(st.teams, st.rules);
+  const myImpact = lot ? computeLotWinImpact(st, lot, appState.myTeamId) : null;
+
+  // Compute top 3 teams that benefit most from winning this character
+  const topImpacts = lot
+    ? st.teams
+        .map((t) => computeLotWinImpact(st, lot, t.id))
+        .filter(Boolean)
+        .sort((a, b) => b.delta - a.delta || b.afterProb - a.afterProb)
+        .slice(0, 3)
+    : [];
+
+  const fmtDelta = (d) => {
+    if (d > 0) return `<span class="yash-delta-pill pos">+${d}%</span>`;
+    if (d < 0) return `<span class="yash-delta-pill neg">${d}%</span>`;
+    return `<span class="yash-delta-pill zero">0%</span>`;
+  };
+
+  drawer.innerHTML = `
+    <div class="yash-drawer-head">
+      <div class="yash-drawer-title">📊 Live Win Tracker</div>
+      <button id="btn-close-yash-drawer" class="btn-close" style="width:26px;height:26px;font-size:0.8rem;" type="button" aria-label="Close">✕</button>
+    </div>
+
+    ${
+      lot
+        ? `<div class="yash-section">
+            <div class="yash-section-label">
+              <span>${escapeHtml(lot.pokemon.name)} · Win Boost If Bought</span>
+              <span>${formatMoney(lot.currentBid > 0 ? lot.currentBid : lot.basePrice)}</span>
+            </div>
+            ${
+              myImpact
+                ? `<div class="yash-impact-row" style="font-weight:700;border-bottom:1px dashed var(--border);padding-bottom:6px;margin-bottom:4px;">
+                    <span>You (${escapeHtml(myImpact.team.short)})</span>
+                    <span>${myImpact.beforeProb}% → <strong>${myImpact.afterProb}%</strong> ${fmtDelta(myImpact.delta)}</span>
+                  </div>`
+                : ''
+            }
+            ${topImpacts
+              .map(
+                (imp) => `
+              <div class="yash-impact-row">
+                <span style="display:flex;align-items:center;gap:5px;min-width:0;">
+                  ${renderTeamBadgeHtml(imp.team, catId, 18)}
+                  <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(imp.team.name)}</span>
+                </span>
+                <span style="white-space:nowrap;">${imp.beforeProb}% → ${imp.afterProb}% ${fmtDelta(imp.delta)}</span>
+              </div>
+            `
+              )
+              .join('')}
+          </div>`
+        : ''
+    }
+
+    <div class="yash-section">
+      <div class="yash-section-label">
+        <span>Continuous Win Rate (Sold Only)</span>
+        <span>${st.teams.length} Teams</span>
+      </div>
+      ${liveRates
+        .map(
+          (r) => `
+        <div class="yash-odds-line">
+          <div class="yash-odds-top">
+            <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+              <strong>#${r.rank}</strong>
+              ${renderTeamBadgeHtml(r.team, catId, 18)}
+              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:${r.team.id === appState.myTeamId ? '800' : '600'};">${escapeHtml(r.team.name)}</span>
+              <span style="color:var(--text-muted);font-size:0.68rem;">(${r.count})</span>
+            </span>
+            <strong style="font-family:var(--font-mono);color:${r.rank === 1 && r.winProb > 0 ? '#15803D' : 'var(--text-main)'};">${r.winProb}%</strong>
+          </div>
+          <div class="odds-bar-track" style="height:5px;">
+            <div class="odds-bar-fill" style="width:${r.winProb}%;background:${r.team.color}"></div>
+          </div>
+        </div>
+      `
+        )
+        .join('')}
+    </div>
+
+    <div class="yash-section">
+      <div class="yash-section-label"><span>Role Category Leaders</span></div>
+      ${roleLeaders
+        .map(
+          (rc) => `
+        <div class="yash-impact-row" style="font-size:0.73rem;">
+          <span style="color:var(--text-secondary);font-weight:600;">${escapeHtml(rc.role)}</span>
+          <span>${rc.winner ? `<strong>${escapeHtml(rc.winner.short)}</strong> (${rc.winnerProb}%)` : '—'}</span>
+        </div>
+      `
+        )
+        .join('')}
+    </div>
+
+    ${
+      st.queue?.length > 0
+        ? `<div class="yash-section">
+            <div class="yash-section-label"><span>Next Up (${st.queue.length} Left)</span></div>
+            ${st.queue
+              .slice(0, 5)
+              .map(
+                (q, idx) => `
+              <div class="yash-impact-row" style="font-size:0.73rem;">
+                <span>${idx + 1}. <strong>${escapeHtml(q.pokemon.name)}</strong> (${escapeHtml(q.pokemon.role)})</span>
+                <span style="font-family:var(--font-mono);color:var(--text-muted);">OVR ${q.pokemon.ovr} · ${formatMoney(q.basePrice)}</span>
+              </div>
+            `
+              )
+              .join('')}
+          </div>`
+        : ''
+    }
+  `;
+
+  document.getElementById('btn-close-yash-drawer')?.addEventListener('click', () => {
+    appState.adminDrawerOpen = false;
+    renderYashAnalyticsDrawer();
+  });
+}
+
+function spawnFloatingReaction(emoji, senderName = '', teamColor = '#2563EB') {
+  const panelCenter = document.querySelector('.panel-center');
+  if (!panelCenter || appState.view !== 'AUCTION') return;
+  const bubble = document.createElement('div');
+  bubble.className = 'floating-react-bubble';
+  const offsetRight = 14 + Math.floor(Math.random() * 54);
+  bubble.style.right = `${offsetRight}px`;
+  bubble.style.borderColor = teamColor || '#2563EB';
+  bubble.innerHTML = `<span style="font-size:1.15rem;line-height:1;">${escapeHtml(emoji)}</span>${senderName ? `<span>${escapeHtml(senderName)}</span>` : ''}`;
+  panelCenter.appendChild(bubble);
+  setTimeout(() => bubble.remove(), 1900);
+}
 
 // Safe multi-step image fallback: proxy -> direct CDN -> SVG monogram
 window.__imgFallback = (imgEl) => {
@@ -257,6 +454,11 @@ function switchView(nextView) {
   el.btnExit.classList.toggle('hidden', nextView === 'LOBBY');
   const isHostOrSolo = !appState.isMultiplayer || (appState.room?.hostId && appState.room.hostId === mpClient.playerId);
   el.btnFinishEarly.classList.toggle('hidden', nextView !== 'AUCTION' || !isHostOrSolo);
+  if (nextView !== 'AUCTION') {
+    appState.adminDrawerOpen = false;
+    appState.reactMenuOpen = false;
+    renderYashAnalyticsDrawer();
+  }
   renderTopbarStatus();
 }
 
@@ -608,6 +810,7 @@ function saveMpSession() {
           code: mpClient.code,
           playerId: mpClient.playerId,
           teamId: appState.myTeamId,
+          playerName: appState.lobby.playerName,
         })
       );
     }
@@ -738,6 +941,16 @@ function bindMultiplayerHandlers() {
     const prevBidCount = appState.auction?.currentLot?.bidHistory?.length || 0;
 
     appState.room = room;
+    if (room.lastReaction && room.lastReaction.id !== appState.lastRenderedReactionId) {
+      appState.lastRenderedReactionId = room.lastReaction.id;
+      const myName = appState.lobby.playerName?.trim() || '';
+      const isEcho =
+        room.lastReaction.playerName === myName &&
+        Date.now() - (appState.lastLocalReactionAt || 0) < 2500;
+      if (!isEcho) {
+        spawnFloatingReaction(room.lastReaction.emoji, room.lastReaction.playerName, room.lastReaction.teamColor);
+      }
+    }
     const myPlayer = room.players?.find((p) => p.id === mpClient.playerId);
     const myAuctionTeam = room.auction?.teams?.find((t) => t.playerId === mpClient.playerId);
     if (myAuctionTeam) {
@@ -1446,7 +1659,15 @@ function renderAuctionFull() {
             <span class="ovr-num">${mon.ovr}</span>
             <span class="ovr-lbl">OVR · ${mon.bst}</span>
           </div>
-          <button id="btn-mon-details" class="btn-details-pill" type="button">Full Details</button>
+          <div class="mon-card-actions">
+            <button id="btn-mon-details" class="btn-details-pill" style="margin-top:0;" type="button">Full Details</button>
+            <div class="react-anchor">
+              <button id="btn-react-toggle" class="btn-react-mini" type="button" title="Quick Reaction">😊</button>
+              <div id="react-popover" class="react-popover ${appState.reactMenuOpen ? '' : 'hidden'}">
+                ${['🔥', '👏', '😂', '😱', '💎'].map((em) => `<button type="button" class="react-emoji-btn" data-react-emoji="${em}">${em}</button>`).join('')}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1550,6 +1771,32 @@ function renderAuctionFull() {
     });
   });
 
+  document.getElementById('btn-react-toggle')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    appState.reactMenuOpen = !appState.reactMenuOpen;
+    document.getElementById('react-popover')?.classList.toggle('hidden', !appState.reactMenuOpen);
+  });
+
+  el.spotlightStage.querySelectorAll('[data-react-emoji]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const emoji = btn.dataset.reactEmoji;
+      appState.reactMenuOpen = false;
+      document.getElementById('react-popover')?.classList.add('hidden');
+      const myTeam = st.teams.find((t) => t.id === appState.myTeamId);
+      const sender = appState.isMultiplayer
+        ? (appState.room?.players?.find((p) => p.id === mpClient.playerId)?.name || appState.lobby.playerName || 'You')
+        : (appState.lobby.playerName || 'You');
+      appState.lastLocalReactionAt = Date.now();
+      spawnFloatingReaction(emoji, sender, myTeam?.color || '#2563EB');
+      if (appState.isMultiplayer) {
+        try {
+          await mpClient.sendReaction(emoji);
+        } catch {}
+      }
+    });
+  });
+
   updateTimerUI();
 
   // Gently prefetch only the 1 immediate next lot image
@@ -1616,6 +1863,9 @@ function renderAuctionFull() {
 
   // 5. Right Panel
   renderRightPanel();
+
+  // 6. Hidden Yash Analytics Drawer (renders nothing for other players)
+  renderYashAnalyticsDrawer();
 }
 
 async function handleHumanBid(amount) {
@@ -2313,6 +2563,12 @@ window.addEventListener('keydown', (e) => {
     el.btnSound.click();
     return;
   }
+  if (e.shiftKey && (e.key === 'a' || e.key === 'A') && appState.view === 'AUCTION' && isYashAdmin()) {
+    e.preventDefault();
+    appState.adminDrawerOpen = !appState.adminDrawerOpen;
+    renderYashAnalyticsDrawer();
+    return;
+  }
   if (appState.view !== 'AUCTION') return;
   const lot = appState.auction?.currentLot;
   if (!lot || lot.status !== 'ACTIVE') return;
@@ -2352,6 +2608,7 @@ async function boot() {
           mpClient.playerId = saved.playerId;
           appState.isMultiplayer = true;
           appState.myTeamId = saved.teamId;
+          if (saved.playerName) appState.lobby.playerName = saved.playerName;
           appState.room = room;
           bindMultiplayerHandlers();
           mpClient.connectStream();
@@ -2376,5 +2633,54 @@ async function boot() {
   switchView('LOBBY');
   renderLobby();
 }
+
+// Discreet mobile + desktop trigger (triple-tap or 750ms hold on Pokéball) — completely silent for non-Yash users
+(() => {
+  const logoEl = document.querySelector('.brand-pokeball');
+  if (!logoEl) return;
+  let tapCount = 0;
+  let tapResetTimer = null;
+  let holdTimer = null;
+
+  const toggleAnalytics = () => {
+    if (appState.view !== 'AUCTION' || !isYashAdmin()) return;
+    appState.adminDrawerOpen = !appState.adminDrawerOpen;
+    renderYashAnalyticsDrawer();
+  };
+
+  logoEl.addEventListener('click', () => {
+    if (appState.view !== 'AUCTION' || !isYashAdmin()) return;
+    tapCount += 1;
+    clearTimeout(tapResetTimer);
+    if (tapCount >= 3) {
+      tapCount = 0;
+      toggleAnalytics();
+      return;
+    }
+    tapResetTimer = setTimeout(() => {
+      tapCount = 0;
+    }, 800);
+  });
+
+  logoEl.addEventListener('pointerdown', () => {
+    if (appState.view !== 'AUCTION' || !isYashAdmin()) return;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      tapCount = 0;
+      toggleAnalytics();
+    }, 750);
+  });
+
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) => {
+    logoEl.addEventListener(evt, () => clearTimeout(holdTimer));
+  });
+
+  document.addEventListener('click', (e) => {
+    if (appState.reactMenuOpen && !e.target.closest?.('.react-anchor')) {
+      appState.reactMenuOpen = false;
+      document.getElementById('react-popover')?.classList.add('hidden');
+    }
+  });
+})();
 
 boot();
