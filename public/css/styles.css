@@ -78,6 +78,9 @@ button {
   display: flex;
   align-items: center;
   gap: 10px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .brand-pokeball {
@@ -1986,10 +1989,12 @@ kbd {
 }
 
 @media (max-width: 640px) {
+  .topbar { padding: 7px 10px; gap: 5px; }
   .brand-sub { display: none; }
-  .topbar-actions { gap: 5px; }
-  .btn-header { padding: 5px 8px; font-size: 0.74rem; }
-  .status-chip { font-size: 0.71rem; padding: 4px 9px; }
+  .topbar-status { display: inline-flex; width: auto; order: 2; }
+  .topbar-actions { gap: 4px; order: 3; width: 100%; justify-content: flex-end; }
+  .btn-header { padding: 4px 8px; font-size: 0.72rem; }
+  .status-chip { font-size: 0.7rem; padding: 3px 8px; }
 
   .input-text, .select-input { font-size: 16px; }
 
@@ -2013,27 +2018,56 @@ kbd {
   .player-roster-grid { grid-template-columns: 1fr; }
   .room-code-box { flex-direction: column; gap: 10px; width: 100%; }
 
-  .win-predictor-bar { padding: 9px 10px; }
-  .win-legend { gap: 7px; font-size: 0.68rem; }
-  .pot-header { padding: 8px 10px; }
-  .mon-spotlight-card { padding: 13px; }
-  .mon-name { font-size: 1.28rem; }
-  .mon-art-wrap { height: 142px; margin: 8px 0; }
-  .mon-art-img { width: 128px; height: 128px; }
+  .panel-center { gap: 7px; }
+  .spotlight-stage { gap: 7px; }
+  .pot-header { padding: 6px 9px; gap: 6px; }
+  .pot-badge { font-size: 0.74rem; }
+  .mon-spotlight-card { padding: 10px 11px; }
+  .mon-card-top { margin-bottom: 4px; }
+  .mon-dex { font-size: 0.66rem; }
+  .mon-name { font-size: 1.12rem; }
+  .type-row { margin-top: 3px; gap: 4px; }
+  .type-pill, .role-pill { font-size: 0.64rem; padding: 2px 6px; }
+  .ovr-badge { padding: 3px 7px; }
+  .ovr-num { font-size: 1rem; }
+  .ovr-lbl { font-size: 0.56rem; }
+  .mon-art-wrap { height: 102px; margin: 4px 0; }
+  .mon-art-img { width: 96px; height: 96px; }
+  .mon-meta-strip { gap: 6px; margin-bottom: 6px; }
+  .mon-meta-box { padding: 4px 7px; }
+  .mon-meta-box span { font-size: 0.6rem; }
+  .mon-meta-box strong { font-size: 0.73rem; }
+  .stat-bars {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px 8px;
+  }
+  .stat-row {
+    grid-template-columns: 24px 1fr 22px;
+    gap: 4px;
+  }
+  .stat-lbl, .stat-val { font-size: 0.65rem; }
 
   .telemetry-card {
     display: grid;
-    grid-template-columns: 96px 1fr;
+    grid-template-columns: 80px 1fr;
     align-items: center;
-    gap: 10px;
-    padding: 12px;
+    gap: 8px;
+    padding: 8px 10px;
   }
-  .timer-ring-wrap, .timer-svg { width: 92px; height: 92px; }
-  .timer-sec { font-size: 1.35rem; }
-  .current-bid-box { padding: 10px; }
-  .bid-amount { font-size: 1.45rem; }
+  .timer-ring-wrap, .timer-svg { width: 76px; height: 76px; }
+  .timer-sec { font-size: 1.18rem; }
+  .timer-lbl { font-size: 0.56rem; }
+  .current-bid-box { padding: 7px 9px; gap: 3px; }
+  .bid-label { font-size: 0.62rem; }
+  .bid-amount { font-size: 1.24rem; }
+  .bidder-pill { font-size: 0.72rem; padding: 3px 7px; }
   .telemetry-card > div:last-child { grid-column: 1 / -1; }
-  .bid-history-mini { max-height: 76px; }
+  .bid-history-mini { max-height: 46px; }
+  .bid-controls { padding: 8px; gap: 5px; }
+  .bid-controls-main { gap: 6px; }
+  .btn-bid-main { min-height: 42px; font-size: 0.9rem; }
+  .btn-jump, .btn-pass { min-height: 36px; padding: 6px 6px; font-size: 0.75rem; }
   .bid-controls-foot { font-size: 0.69rem; }
 }
 

@@ -44,7 +44,7 @@ const appState = {
   view: 'LOBBY', // LOBBY | WAITING | AUCTION | FINALE
   playMode: 'solo', // solo | create | join
   lobby: {
-    playerName: 'Ash',
+    playerName: '',
     categoryId: 'pokemon',
     joinCategoryId: null,
     franchiseId: 'kanto',
@@ -83,11 +83,14 @@ const appState = {
 };
 
 function isYashAdmin() {
-  if (appState.isMultiplayer && appState.room) {
-    const me = appState.room.players?.find((p) => p.id === mpClient.playerId);
-    return String(me?.name || '').trim().toLowerCase() === 'yash';
-  }
-  return String(appState.lobby.playerName || '').trim().toLowerCase() === 'yash';
+  const mpName = appState.isMultiplayer && appState.room
+    ? appState.room.players?.find((p) => p.id === mpClient.playerId)?.name
+    : '';
+  const teamOwner = appState.auction?.teams?.find((t) => t.id === appState.myTeamId)?.ownerName || '';
+  const lobbyName = appState.lobby?.playerName || '';
+  return [mpName, teamOwner, lobbyName].some(
+    (n) => String(n || '').trim().toLowerCase() === 'yash'
+  );
 }
 
 function computeLotWinImpact(st, lot, teamId) {
@@ -464,24 +467,24 @@ function switchView(nextView) {
 
 function renderTopbarStatus() {
   if (appState.view === 'LOBBY') {
-    el.topbarStatus.innerHTML = `<span class="status-chip"><span class="status-dot"></span> Season 2026 Draft Ready</span>`;
+    el.topbarStatus.innerHTML = '';
     return;
   }
   if (appState.view === 'WAITING' && appState.room) {
-    el.topbarStatus.innerHTML = `<span class="status-chip"><span class="status-dot"></span> Room ${escapeHtml(appState.room.code)} · Lobby</span>`;
+    el.topbarStatus.innerHTML = `<span class="status-chip"><span class="status-dot"></span> Room ${escapeHtml(appState.room.code)}</span>`;
     return;
   }
   if (appState.view === 'AUCTION' && appState.auction) {
     const st = appState.auction;
-    const roomChip = appState.isMultiplayer && appState.room ? ` · Room ${appState.room.code}` : ' · Solo vs AI';
+    const roomChip = appState.isMultiplayer && appState.room ? `<span class="status-chip"><span class="status-dot"></span> ${escapeHtml(appState.room.code)}</span>` : '';
     el.topbarStatus.innerHTML = `
-      <span class="status-chip"><span class="status-dot"></span> ${escapeHtml(st.rules.categoryName || 'Pokémon')} · ${escapeHtml(st.rules.formatName)} (${escapeHtml(st.rules.modeName)})${roomChip}</span>
-      <span class="status-chip">Lot ${st.lotsCompleted + 1} · Pool ${st.queue.length + 1} left</span>
+      ${roomChip}
+      <span class="status-chip">Lot ${st.lotsCompleted + 1} · ${st.queue.length + 1} left</span>
     `;
     return;
   }
   if (appState.view === 'FINALE') {
-    el.topbarStatus.innerHTML = `<span class="status-chip">🏆 Championship Finale</span>`;
+    el.topbarStatus.innerHTML = `<span class="status-chip">🏆 Results</span>`;
   }
 }
 
@@ -857,7 +860,12 @@ async function inspectAndSelectRoom(rawCode) {
 
 async function handleLobbySubmit() {
   const l = appState.lobby;
-  const playerName = l.playerName.trim() || 'Trainer';
+  const playerName = l.playerName.trim();
+  if (!playerName) {
+    showToast('Please enter your Manager Name', 'error');
+    document.getElementById('inp-name')?.focus();
+    return;
+  }
   const activeCatId = appState.playMode === 'join' ? (l.joinCategoryId || l.categoryId) : l.categoryId;
   const cat = getCategoryConfig(activeCatId);
   const selectedBase = cat.franchises.find((f) => f.id === l.franchiseId) || cat.franchises[0];
@@ -1842,7 +1850,7 @@ function renderAuctionFull() {
         +1Cr (${formatMoney(jump1Cr)})
       </button>
       <button id="btn-pass-lot" class="btn-pass" type="button" ${lot.status !== 'ACTIVE' || myPassed || lot.highestBidderId === myTeam?.id ? 'disabled' : ''}>
-        ${myPassed ? 'Passed' : 'Pass (P)'}
+        ${myPassed ? 'Passed' : 'Pass'}
       </button>
     </div>
     <div class="bid-controls-foot">
@@ -1852,7 +1860,6 @@ function renderAuctionFull() {
         RTM: <strong>${myTeam?.rtmCards || 0}</strong>
         ${!canMain.ok && lot.status === 'ACTIVE' ? ` · <span style="color:var(--red)">${escapeHtml(canMain.reason)}</span>` : ''}
       </span>
-      <span><kbd>Space</kbd> Bid · <kbd>P</kbd> Pass · Step: +${formatMoney(getNextBidIncrement(lot.currentBid || lot.basePrice))}</span>
     </div>
   `;
 
@@ -2634,12 +2641,11 @@ async function boot() {
   renderLobby();
 }
 
-// Discreet mobile + desktop trigger (triple-tap or 750ms hold on Pokéball) — completely silent for non-Yash users
+// Discreet mobile + desktop trigger (double-tap or 550ms hold on top-left logo) — completely silent for non-Yash users
 (() => {
-  const logoEl = document.querySelector('.brand-pokeball');
-  if (!logoEl) return;
-  let tapCount = 0;
-  let tapResetTimer = null;
+  const brandEl = document.querySelector('.brand');
+  if (!brandEl) return;
+  let lastTapAt = 0;
   let holdTimer = null;
 
   const toggleAnalytics = () => {
@@ -2648,31 +2654,28 @@ async function boot() {
     renderYashAnalyticsDrawer();
   };
 
-  logoEl.addEventListener('click', () => {
+  brandEl.addEventListener('click', () => {
     if (appState.view !== 'AUCTION' || !isYashAdmin()) return;
-    tapCount += 1;
-    clearTimeout(tapResetTimer);
-    if (tapCount >= 3) {
-      tapCount = 0;
+    const now = Date.now();
+    if (now - lastTapAt <= 550) {
+      lastTapAt = 0;
       toggleAnalytics();
       return;
     }
-    tapResetTimer = setTimeout(() => {
-      tapCount = 0;
-    }, 800);
+    lastTapAt = now;
   });
 
-  logoEl.addEventListener('pointerdown', () => {
+  brandEl.addEventListener('pointerdown', () => {
     if (appState.view !== 'AUCTION' || !isYashAdmin()) return;
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
-      tapCount = 0;
+      lastTapAt = 0;
       toggleAnalytics();
-    }, 750);
+    }, 550);
   });
 
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) => {
-    logoEl.addEventListener(evt, () => clearTimeout(holdTimer));
+    brandEl.addEventListener(evt, () => clearTimeout(holdTimer));
   });
 
   document.addEventListener('click', (e) => {
