@@ -539,12 +539,30 @@ button {
   margin-bottom: 16px;
 }
 
+.option-cards.category-cards {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .option-card {
   padding: 11px;
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
   border: 1.5px solid var(--border);
   text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 70px;
+}
+
+.option-card.is-duel-card {
+  border-color: #93C5FD;
+  background: #F8FAFC;
+}
+
+.option-card.is-duel-card.selected {
+  border-color: var(--blue);
+  background: var(--blue-soft);
 }
 
 .option-card:hover { border-color: var(--border-strong); }
@@ -2069,8 +2087,12 @@ kbd {
   .franchise-meta h4 { font-size: 0.78rem; }
   .franchise-meta p { font-size: 0.65rem; }
 
-  .option-cards { grid-template-columns: repeat(2, 1fr); gap: 7px; }
-  .option-card { padding: 9px; }
+  .option-cards,
+  .option-cards.category-cards {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+  }
+  .option-card { padding: 9px; min-height: 64px; }
   .option-card h4 { font-size: 0.79rem; }
   .option-card p { font-size: 0.67rem; }
 

@@ -1,4 +1,4 @@
-import { deriveFranchiseShort, getCategoryConfig, pickRandomPowerfulEmblem } from '../data/categories.js';
+import { deriveFranchiseShort, getCategoryConfig, isDuelCategory, pickRandomPowerfulEmblem } from '../data/categories.js';
 
 export const MIN_BASE_PRICE = 0.5; // ₹50 Lakhs (0.50 Cr)
 
@@ -186,7 +186,7 @@ const EXTRA_FRANCHISE_COLORS = [
 
 export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includeAi = true, formatId = 'quick', modeId = 'mega', humanFranchiseId = null, humanName = 'You', humanFranchiseName = null, humanEmblemDex = null, aiEmblems = null, multiplayerPlayers = null }) {
   const cat = getCategoryConfig(categoryId);
-  const isDuel = categoryId === 'pokemon_battle';
+  const isDuel = isDuelCategory(categoryId);
   const format = isDuel
     ? { ...FORMAT_PRESETS.quick, minSquad: 3, maxSquad: 3, maxLegendaries: 1, startingPurse: 30.0, potLimit: 4, name: '3v3 Battle' }
     : (FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick);
@@ -327,7 +327,7 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
 export function createInitialAuctionState(config) {
   const categoryId = config.categoryId || 'pokemon';
   const cat = getCategoryConfig(categoryId);
-  const isDuel = categoryId === 'pokemon_battle';
+  const isDuel = isDuelCategory(categoryId);
   const format = isDuel
     ? { ...(FORMAT_PRESETS[config.formatId] || FORMAT_PRESETS.quick), minSquad: 3, maxSquad: 3, maxLegendaries: 1, startingPurse: 30.0, potLimit: 4, name: '3v3 Battle' }
     : (FORMAT_PRESETS[config.formatId] || FORMAT_PRESETS.quick);

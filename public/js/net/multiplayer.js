@@ -56,12 +56,15 @@ export class MultiplayerClient {
     this.disconnect();
     if (!this.code) return;
     let errorCount = 0;
+    this._lastMessageAt = Date.now();
     this.eventSource = new EventSource(`/api/rooms/${this.code}/stream`);
     this.eventSource.onopen = () => {
       errorCount = 0;
+      this._lastMessageAt = Date.now();
     };
     this.eventSource.onmessage = (evt) => {
       errorCount = 0;
+      this._lastMessageAt = Date.now();
       try {
         const room = JSON.parse(evt.data);
         if (this.onUpdate) this.onUpdate(room);
@@ -76,12 +79,25 @@ export class MultiplayerClient {
       }
     };
 
+    // Mobile cellular stall-recovery poll if SSE stream lags > 2.5s
+    this._stallPoll = setInterval(async () => {
+      if (!this.code || !this.playerId) return;
+      if (Date.now() - (this._lastMessageAt || 0) > 2500) {
+        try {
+          const room = await this.fetchRoom(this.code);
+          this._lastMessageAt = Date.now();
+          if (this.onUpdate) this.onUpdate(room);
+        } catch {}
+      }
+    }, 2200);
+
     if (!this._visibilityBound && typeof document !== 'undefined') {
       this._visibilityBound = true;
       document.addEventListener('visibilitychange', async () => {
         if (document.visibilityState === 'visible' && this.code && this.playerId) {
           try {
             const room = await this.fetchRoom(this.code);
+            this._lastMessageAt = Date.now();
             if (this.onUpdate) this.onUpdate(room);
           } catch {}
         }
@@ -90,6 +106,10 @@ export class MultiplayerClient {
   }
 
   disconnect() {
+    if (this._stallPoll) {
+      clearInterval(this._stallPoll);
+      this._stallPoll = null;
+    }
     if (this.eventSource) {
       this.eventSource.close();
       this.eventSource = null;

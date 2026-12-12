@@ -85,15 +85,29 @@ export const POKEMON_DUEL_DATA = {
   maxPlayersStrict: 2,
 };
 
+export const MARVEL_DUEL_DATA = {
+  ...MARVEL_DATA,
+  id: 'marvel_battle',
+  name: 'Marvel 1v1 Battle',
+  icon: '🛡️',
+  tagline: '2 Players Only · 3 Heroes + Attack Duel',
+  maxPlayersStrict: 2,
+};
+
 export const CATEGORIES = [
   POKEMON_DATA,
   POKEMON_DUEL_DATA,
   MARVEL_DATA,
+  MARVEL_DUEL_DATA,
   DC_DATA,
   BEN10_DATA,
   TFI_DATA,
   PANINDIA_DATA,
 ];
+
+export function isDuelCategory(categoryId = 'pokemon') {
+  return categoryId === 'pokemon_battle' || categoryId === 'marvel_battle';
+}
 
 export function getCategoryConfig(categoryId = 'pokemon') {
   return CATEGORIES.find((c) => c.id === categoryId) || POKEMON_DATA;

@@ -15,7 +15,7 @@ import {
   roundCr,
 } from './public/js/engine/auction.js';
 import { getAiQuip, pickAiBidder, shouldAiUseRtm } from './public/js/engine/ai.js';
-import { getCategoryConfig, pickRandomPowerfulEmblem } from './public/js/data/categories.js';
+import { getCategoryConfig, isDuelCategory, pickRandomPowerfulEmblem } from './public/js/data/categories.js';
 import { createBattleState, executeBattleTurn, pickAiBattleMove, selectLeadPokemon } from './public/js/engine/duel.js';
 
 function resolvePlayerFranchise(categoryId, franchiseId, rawName, rawEmblemDex, excludeDexSet = null) {
@@ -219,11 +219,12 @@ function pushFeed(auctionState, type, text) {
 function serializeRoom(room) {
   return {
     code: room.code,
-    status: room.status, // LOBBY | AUCTION | FINISHED
+    status: room.status, // LOBBY | AUCTION | FINISHED | BATTLE
     hostId: room.hostId,
     config: room.config,
     players: room.players,
     auction: room.auction,
+    serverNow: Date.now(),
     lastReaction: room.lastReaction && Date.now() - room.lastReaction.ts < 5000 ? room.lastReaction : null,
   };
 }
@@ -244,12 +245,12 @@ function advanceToNextLot(room) {
   if (!st) return;
 
   if (allTeamsFull(st.teams, st.rules)) {
-    if (st.rules.categoryId === 'pokemon_battle') {
+    if (isDuelCategory(st.rules.categoryId)) {
       st.phase = 'BATTLE';
       st.currentLot = null;
-      st.battle = createBattleState(st.teams);
+      st.battle = createBattleState(st.teams, st.rules.categoryId);
       room.status = 'BATTLE';
-      pushFeed(st, 'system', '3v3 Pokémon Draft Complete! Entering Turn-Based Battle Arena!');
+      pushFeed(st, 'system', '3v3 Draft Complete! Entering 1v1 Turn Battle Arena!');
       saveRooms();
       broadcastRoom(room);
       return;
@@ -277,10 +278,10 @@ function advanceToNextLot(room) {
   }
 
   if (!nextItem) {
-    if (st.rules.categoryId === 'pokemon_battle' && st.teams.every((t) => t.squad.length > 0)) {
+    if (isDuelCategory(st.rules.categoryId) && st.teams.every((t) => t.squad.length > 0)) {
       st.phase = 'BATTLE';
       st.currentLot = null;
-      st.battle = createBattleState(st.teams);
+      st.battle = createBattleState(st.teams, st.rules.categoryId);
       room.status = 'BATTLE';
       saveRooms();
       broadcastRoom(room);
@@ -304,6 +305,7 @@ function advanceToNextLot(room) {
     maxTime: st.rules.timerInitial,
     status: 'ACTIVE',
   };
+  room.lotDeadlineMs = Date.now() + st.rules.timerInitial * 1000;
   room.aiCooldownUntil = Date.now() + 950;
   broadcastRoom(room);
 }
@@ -417,6 +419,7 @@ function placeRoomBid(room, teamId, amount) {
   });
   lot.timeLeft = Math.max(lot.timeLeft, st.rules.timerReset);
   lot.maxTime = Math.max(lot.maxTime, st.rules.timerReset);
+  room.lotDeadlineMs = Date.now() + lot.timeLeft * 1000;
 
   pushFeed(st, 'bid', `${team.name} bid ${formatMoney(amount)} for ${lot.pokemon.name}`);
   if (!team.isHuman && lot.bidHistory.length >= 4 && Math.random() < 0.25) {
@@ -447,16 +450,20 @@ setInterval(() => {
       }
     }
 
-    // Decrement timer
-    const elapsed = (now - (room.lastTickAt || now)) / 1000;
+    // Authoritative wall-clock countdown keeps all mobile devices synchronized
+    if (!room.lotDeadlineMs || room.lotDeadlineLotId !== lot.lotId || room.lotDeadlineStatus !== lot.status) {
+      room.lotDeadlineLotId = lot.lotId;
+      room.lotDeadlineStatus = lot.status;
+      room.lotDeadlineMs = now + lot.timeLeft * 1000;
+    }
+    lot.timeLeft = Math.max(0, Number(((room.lotDeadlineMs - now) / 1000).toFixed(2)));
     room.lastTickAt = now;
-    lot.timeLeft = Math.max(0, Number((lot.timeLeft - elapsed).toFixed(2)));
 
     if (lot.timeLeft <= 0) {
       resolveCurrentLot(room);
     } else {
-      // Broadcast timer ticks smoothly every ~500ms
-      if (now - (room.lastBroadcastAt || 0) >= 450) {
+      // Broadcast timer ticks smoothly every ~350ms
+      if (now - (room.lastBroadcastAt || 0) >= 350) {
         room.lastBroadcastAt = now;
         broadcastRoom(room);
       }
@@ -536,7 +543,7 @@ const server = http.createServer(async (req, res) => {
           categoryId,
           formatId: body.formatId || 'quick',
           modeId: body.modeId || 'mega',
-          franchiseCount: categoryId === 'pokemon_battle' ? 2 : (rawCount <= 0 ? 0 : Math.max(2, Math.floor(rawCount))),
+          franchiseCount: isDuelCategory(categoryId) ? 2 : (rawCount <= 0 ? 0 : Math.max(2, Math.floor(rawCount))),
           includeAi: body.includeAi !== false,
         };
         const { franchiseName, emblemDex } = resolvePlayerFranchise(
@@ -605,8 +612,8 @@ const server = http.createServer(async (req, res) => {
               400,
               {
                 error:
-                  room.config.categoryId === 'pokemon_battle'
-                    ? 'New Pokémon Battle allows 2 players only (Room full)'
+                  isDuelCategory(room.config.categoryId)
+                    ? '1v1 Battle mode allows 2 players only (Room full)'
                     : 'Room is full',
               }
             );
@@ -818,12 +825,12 @@ const server = http.createServer(async (req, res) => {
           }
           if (
             room.status === 'AUCTION' &&
-            room.auction?.rules?.categoryId === 'pokemon_battle' &&
+            isDuelCategory(room.auction?.rules?.categoryId) &&
             room.auction.teams.every((t) => t.squad.length > 0)
           ) {
             room.auction.phase = 'BATTLE';
             room.auction.currentLot = null;
-            room.auction.battle = createBattleState(room.auction.teams);
+            room.auction.battle = createBattleState(room.auction.teams, room.auction.rules.categoryId);
             room.status = 'BATTLE';
             saveRooms();
             broadcastRoom(room);

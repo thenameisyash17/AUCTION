@@ -6,6 +6,7 @@ import {
   getItemArtwork,
   getItemDirectArtwork,
   getItemFallbackSvg,
+  isDuelCategory,
   pickRandomPowerfulEmblem,
 } from './data/categories.js';
 import {
@@ -26,7 +27,7 @@ import {
 } from './engine/auction.js';
 import { computeAiValuation, getAiQuip, pickAiBidder, shouldAiUseRtm } from './engine/ai.js';
 import { analyzeSquad, computeLiveWinProbabilities, computeRoleCategoryWinRates, getEffectiveness, simulateChampionship } from './engine/battleSim.js';
-import { createBattleState, executeBattleTurn, pickAiBattleMove, selectLeadPokemon } from './engine/duel.js';
+import { createBattleState, executeBattleTurn, getDuelMoveMultiplier, pickAiBattleMove, selectLeadPokemon } from './engine/duel.js';
 import { soundEngine } from './engine/sound.js';
 import { MultiplayerClient } from './net/multiplayer.js';
 
@@ -81,6 +82,8 @@ const appState = {
   reactMenuOpen: false,
   lastRenderedReactionId: null,
   lastLocalReactionAt: 0,
+  mpTimerAnchor: null,
+  mpTimerInterval: null,
 };
 
 function isYashAdmin() {
@@ -478,6 +481,7 @@ function switchView(nextView) {
   const isHostOrSolo = !appState.isMultiplayer || (appState.room?.hostId && appState.room.hostId === mpClient.playerId);
   el.btnFinishEarly.classList.toggle('hidden', nextView !== 'AUCTION' || !isHostOrSolo);
   if (nextView !== 'AUCTION') {
+    stopMpTimerLoop();
     appState.adminDrawerOpen = false;
     appState.reactMenuOpen = false;
     renderYashAnalyticsDrawer();
@@ -500,7 +504,7 @@ function renderTopbarStatus() {
     return;
   }
   if (appState.view === 'BATTLE' && appState.auction?.battle) {
-    el.topbarStatus.innerHTML = `<span class="status-chip">⚔️ 1v1 Battle · Turn ${appState.auction.battle.turnNumber}</span>`;
+    el.topbarStatus.innerHTML = `<span class="status-chip">⚔️ ${escapeHtml(appState.auction.battle.title || '1v1 Battle')} · Turn ${appState.auction.battle.turnNumber}</span>`;
     return;
   }
   if (appState.view === 'FINALE') {
@@ -643,12 +647,12 @@ function renderLobby() {
             ? `
           <div class="section-title">
             <span>Select Category</span>
-            <span class="badge-muted">${CATEGORIES.length} Universes</span>
+            <span class="badge-muted">${CATEGORIES.length} Modes</span>
           </div>
-          <div class="option-cards">
+          <div class="option-cards category-cards">
             ${CATEGORIES.map(
               (c) => `
-              <button type="button" class="option-card ${l.categoryId === c.id ? 'selected' : ''}" data-category="${c.id}">
+              <button type="button" class="option-card ${c.maxPlayersStrict === 2 ? 'is-duel-card' : ''} ${l.categoryId === c.id ? 'selected' : ''}" data-category="${c.id}">
                 <h4>${c.icon} ${escapeHtml(c.name)}</h4>
                 <p>${escapeHtml(c.tagline)}</p>
               </button>
@@ -973,6 +977,23 @@ async function handleLobbySubmit() {
   }
 }
 
+function startMpTimerLoop() {
+  stopMpTimerLoop();
+  appState.mpTimerInterval = setInterval(() => {
+    if (appState.isMultiplayer && appState.view === 'AUCTION') {
+      updateTimerUI();
+    }
+  }, 120);
+}
+
+function stopMpTimerLoop() {
+  if (appState.mpTimerInterval) {
+    clearInterval(appState.mpTimerInterval);
+    appState.mpTimerInterval = null;
+  }
+  appState.mpTimerAnchor = null;
+}
+
 function bindMultiplayerHandlers() {
   mpClient.onUpdate = (room) => {
     const prevLotId = appState.auction?.currentLot?.lotId;
@@ -1009,9 +1030,19 @@ function bindMultiplayerHandlers() {
 
     if (room.status === 'AUCTION' && room.auction) {
       appState.auction = room.auction;
+      const curLot = room.auction.currentLot;
+      if (curLot) {
+        appState.mpTimerAnchor = {
+          lotId: curLot.lotId,
+          status: curLot.status,
+          timeLeft: curLot.timeLeft,
+          atPerf: performance.now(),
+        };
+      }
       if (appState.view !== 'AUCTION') {
         resetRenderTracking();
         switchView('AUCTION');
+        startMpTimerLoop();
         renderAuctionFull();
         return;
       }
@@ -1466,7 +1497,7 @@ function advanceSoloLot() {
   if (!st) return;
 
   if (allTeamsFull(st.teams, st.rules)) {
-    if (st.rules.categoryId === 'pokemon_battle' && !st.battle) {
+    if (isDuelCategory(st.rules.categoryId) && !st.battle) {
       startSoloBattleArena();
       return;
     }
@@ -1489,7 +1520,7 @@ function advanceSoloLot() {
   }
 
   if (!nextItem) {
-    if (st.rules.categoryId === 'pokemon_battle' && !st.battle && st.teams.every((t) => t.squad.length > 0)) {
+    if (isDuelCategory(st.rules.categoryId) && !st.battle && st.teams.every((t) => t.squad.length > 0)) {
       startSoloBattleArena();
       return;
     }
@@ -1524,7 +1555,7 @@ function startSoloBattleArena() {
   if (!st) return;
   st.phase = 'BATTLE';
   st.currentLot = null;
-  st.battle = createBattleState(st.teams);
+  st.battle = createBattleState(st.teams, st.rules.categoryId);
   switchView('BATTLE');
   renderBattleArena();
 }
@@ -1564,6 +1595,9 @@ function renderBattleArena() {
   const oppMon = oppSide.roster[oppSide.activeIdx];
   const isPickLead = battle.status === 'PICK_LEAD';
   const isMyTurn = battle.status === 'ACTIVE' && battle.turnTeamId === mySide.teamId;
+  const isPokeDuel = catId === 'pokemon_battle' || catId === 'pokemon';
+  const fighterArtStyle = isPokeDuel ? '' : 'style="object-fit:cover;object-position:top center;border-radius:12px;"';
+  const slotImgStyle = isPokeDuel ? '' : 'style="object-fit:cover;object-position:top center;border-radius:7px;"';
 
   const hpPct = (f) => Math.max(0, Math.min(100, Math.round((f.hp / Math.max(1, f.maxHp)) * 100)));
   const hpColor = (pct) => (pct > 50 ? '#16A34A' : pct > 22 ? '#D97706' : '#DC2626');
@@ -1588,7 +1622,7 @@ function renderBattleArena() {
                 class="battle-slot-btn ${isActive ? 'active' : ''} ${f.fainted ? 'fainted' : ''}"
                 ${canPick ? `data-battle-pick="${idx}"` : 'disabled'}
               >
-                <img ${buildImgAttrs(f, catId)} alt="${escapeHtml(f.name)}" />
+                <img ${slotImgStyle} ${buildImgAttrs(f, catId)} alt="${escapeHtml(f.name)}" />
                 <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${escapeHtml(f.name)}</span>
                 <span style="font-family:var(--font-mono);font-size:0.63rem;color:${f.fainted ? '#DC2626' : '#15803D'};">
                   ${f.fainted ? (f.faintReason || 'KO') : `HP ${f.hp} · ${f.powerPct}%`}
@@ -1624,7 +1658,7 @@ function renderBattleArena() {
           </span>
         </div>
 
-        <img class="fighter-art" ${buildImgAttrs(mon, catId)} alt="${escapeHtml(mon.name)}" />
+        <img class="fighter-art" ${fighterArtStyle} ${buildImgAttrs(mon, catId)} alt="${escapeHtml(mon.name)}" />
 
         <div class="fighter-meter">
           <div class="fighter-meter-top"><span>Health (HP)</span><span style="font-family:var(--font-mono);">${mon.hp} / ${mon.maxHp}</span></div>
@@ -1645,13 +1679,13 @@ function renderBattleArena() {
   el.viewBattle.innerHTML = `
     <div class="battle-banner">
       <div>
-        <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);font-weight:700;">⚔️ 1v1 Pokémon Battle Arena</div>
+        <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);font-weight:700;">⚔️ ${escapeHtml(battle.title || '1v1 Battle Arena')}</div>
         <div style="font-size:1.05rem;font-weight:800;">
           ${
             battle.status === 'FINISHED'
               ? `🏆 ${escapeHtml(battle.sides.find((s) => s.teamId === battle.winnerTeamId)?.teamName || '')} Wins!`
               : isPickLead
-                ? (!mySide.leadPicked ? 'Select your starting Pokémon below!' : `Waiting for ${escapeHtml(oppSide.teamName)} to pick lead...`)
+                ? (!mySide.leadPicked ? `Select your starting ${escapeHtml(battle.unitNoun || 'Pokémon')} below!` : `Waiting for ${escapeHtml(oppSide.teamName)} to pick lead...`)
                 : isMyTurn
                   ? `Your Turn — Choose an Attack for ${escapeHtml(myMon.name)}!`
                   : `${escapeHtml(oppSide.teamName)}'s Turn — Defending...`
@@ -1681,7 +1715,7 @@ function renderBattleArena() {
           .map((mv, idx) => {
             const tc = BADGE_COLORS[mv.type] || BADGE_COLORS.Normal;
             const disabled = !isMyTurn || mv.usesLeft <= 0 || battle.status !== 'ACTIVE';
-            const mult = getEffectiveness(mv.type, oppMon.types);
+            const mult = getDuelMoveMultiplier(mv.type, oppMon.types);
             const effTag = mult >= 2 ? ' · 2x Super!' : mult <= 0.5 ? ' · 0.5x' : '';
             return `
               <button type="button" class="move-btn" data-battle-move="${idx}" ${disabled ? 'disabled' : ''}>
@@ -1761,7 +1795,7 @@ function renderBattleArena() {
 function finishAuctionToFinale() {
   stopSoloLoop();
   const st = appState.auction;
-  if (st && st.rules?.categoryId === 'pokemon_battle' && !st.battle && st.teams.every((t) => t.squad.length > 0)) {
+  if (st && isDuelCategory(st.rules?.categoryId) && !st.battle && st.teams.every((t) => t.squad.length > 0)) {
     startSoloBattleArena();
     return;
   }
@@ -1791,17 +1825,23 @@ function updateTimerUI() {
   const linEl = document.getElementById('timer-linear-fill');
   if (!secEl || !ringEl) return;
 
-  const displaySec = Math.max(0, Math.ceil(lot.timeLeft));
+  const isRunning = lot.status === 'ACTIVE' || lot.status === 'RTM_OFFER';
+  let effectiveTimeLeft = lot.timeLeft;
+  if (appState.isMultiplayer && isRunning && appState.mpTimerAnchor?.lotId === lot.lotId && appState.mpTimerAnchor?.status === lot.status) {
+    const elapsedSinceSync = (performance.now() - appState.mpTimerAnchor.atPerf) / 1000;
+    effectiveTimeLeft = Math.max(0, appState.mpTimerAnchor.timeLeft - elapsedSinceSync);
+  }
+
+  const displaySec = Math.max(0, Math.ceil(effectiveTimeLeft));
   secEl.textContent = `${displaySec}s`;
 
-  const ratio = Math.max(0, Math.min(1, lot.timeLeft / Math.max(1, lot.maxTime)));
+  const ratio = Math.max(0, Math.min(1, effectiveTimeLeft / Math.max(1, lot.maxTime)));
   const circumference = 2 * Math.PI * 54;
   ringEl.style.strokeDasharray = `${circumference}`;
   ringEl.style.strokeDashoffset = `${circumference * (1 - ratio)}`;
 
-  const isRunning = lot.status === 'ACTIVE' || lot.status === 'RTM_OFFER';
-  const isUrgent = lot.timeLeft <= 3.2 && isRunning;
-  const isWarn = lot.timeLeft <= 6 && !isUrgent && isRunning;
+  const isUrgent = effectiveTimeLeft <= 3.2 && isRunning;
+  const isWarn = effectiveTimeLeft <= 6 && !isUrgent && isRunning;
 
   ringEl.classList.toggle('urgent', isUrgent);
   ringEl.classList.toggle('warn', isWarn);
@@ -2815,6 +2855,7 @@ function openPoolModal() {
 // ================= GLOBAL EVENTS & KEYBOARD =================
 function exitToLobby() {
   stopSoloLoop();
+  stopMpTimerLoop();
   clearPersonalWinRate();
   mpClient.disconnect();
   clearMpSession();
@@ -2943,7 +2984,17 @@ async function boot() {
           }
           if (room.status === 'AUCTION' && room.auction) {
             appState.auction = room.auction;
+            const curLot = room.auction.currentLot;
+            if (curLot) {
+              appState.mpTimerAnchor = {
+                lotId: curLot.lotId,
+                status: curLot.status,
+                timeLeft: curLot.timeLeft,
+                atPerf: performance.now(),
+              };
+            }
             switchView('AUCTION');
+            startMpTimerLoop();
             renderAuctionFull();
             return;
           }
