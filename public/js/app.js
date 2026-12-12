@@ -1572,13 +1572,8 @@ function triggerSoloAiBattleIfNeeded() {
     if (battle.status !== 'ACTIVE' || battle.turnTeamId !== activeTeam.id) return;
     const aiMove = pickAiBattleMove(battle, activeTeam.id);
     executeBattleTurn(battle, activeTeam.id, aiMove);
-    if (battle.status === 'FINISHED') {
-      renderBattleArena();
-      setTimeout(() => finishAuctionToFinale(), 1100);
-      return;
-    }
     renderBattleArena();
-  }, 750);
+  }, 700);
 }
 
 function renderBattleArena() {
@@ -1692,7 +1687,13 @@ function renderBattleArena() {
           }
         </div>
       </div>
-      ${battle.status === 'FINISHED' ? `<button id="btn-battle-results" class="btn-primary" type="button">View Final Results</button>` : ''}
+      ${
+        battle.status === 'FINISHED' && (!appState.isMultiplayer || appState.room?.hostId === mpClient.playerId)
+          ? `<button id="btn-battle-results" class="btn-primary" type="button">View Final Results</button>`
+          : battle.status === 'FINISHED'
+            ? `<span class="badge-muted">Battle Complete</span>`
+            : ''
+      }
     </div>
 
     <div class="battle-roster-strip">
@@ -1777,15 +1778,23 @@ function renderBattleArena() {
       const res = executeBattleTurn(battle, mySide.teamId, { moveIndex: idx });
       if (!res.ok) return showToast(res.reason, 'error');
       renderBattleArena();
-      if (battle.status === 'FINISHED') {
-        setTimeout(() => finishAuctionToFinale(), 1100);
-      } else {
+      if (battle.status !== 'FINISHED') {
         triggerSoloAiBattleIfNeeded();
       }
     });
   });
 
-  document.getElementById('btn-battle-results')?.addEventListener('click', finishAuctionToFinale);
+  document.getElementById('btn-battle-results')?.addEventListener('click', async () => {
+    if (appState.isMultiplayer) {
+      try {
+        await mpClient.finishEarly();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+    finishAuctionToFinale();
+  });
 
   if (!appState.isMultiplayer && battle.status === 'ACTIVE' && battle.turnTeamId !== mySide.teamId) {
     triggerSoloAiBattleIfNeeded();

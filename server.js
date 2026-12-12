@@ -793,10 +793,7 @@ const server = http.createServer(async (req, res) => {
           });
           if (!result.ok) return sendJson(res, 400, { error: result.reason });
 
-          if (room.auction.battle.status === 'FINISHED') {
-            room.auction.phase = 'FINISHED';
-            room.status = 'FINISHED';
-          } else {
+          if (room.auction.battle.status !== 'FINISHED') {
             // If opponent is an AI team and it's AI's turn, respond automatically after 700ms
             const oppTeam = room.auction.teams.find((t) => t.id === room.auction.battle.turnTeamId);
             if (oppTeam && !oppTeam.isHuman) {
@@ -805,10 +802,6 @@ const server = http.createServer(async (req, res) => {
                 if (room.auction.battle.turnTeamId !== oppTeam.id || room.auction.battle.status !== 'ACTIVE') return;
                 const aiMove = pickAiBattleMove(room.auction.battle, oppTeam.id);
                 executeBattleTurn(room.auction.battle, oppTeam.id, aiMove);
-                if (room.auction.battle.status === 'FINISHED') {
-                  room.auction.phase = 'FINISHED';
-                  room.status = 'FINISHED';
-                }
                 saveRooms();
                 broadcastRoom(room);
               }, 700);

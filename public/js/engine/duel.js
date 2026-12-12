@@ -112,9 +112,9 @@ export function buildDuelMoves(mon, isMarvel = false) {
       id: 'quick',
       name: isMarvel ? 'Quick Strike' : 'Quick Attack',
       type: isMarvel ? 'Agility' : 'Normal',
-      baseDmg: 20,
-      powerCost: 12,
-      defDrop: 10,
+      baseDmg: 12,
+      powerCost: 8,
+      defDrop: 8,
       maxUses: 5,
       usesLeft: 5,
     },
@@ -122,28 +122,28 @@ export function buildDuelMoves(mon, isMarvel = false) {
       id: 'primary',
       name: stdName === mon.signatureMove ? `${primaryType} Burst` : stdName,
       type: primaryType,
-      baseDmg: 28,
-      powerCost: 20,
-      defDrop: 16,
-      maxUses: 3,
-      usesLeft: 3,
+      baseDmg: 26,
+      powerCost: 16,
+      defDrop: 15,
+      maxUses: 4,
+      usesLeft: 4,
     },
     {
       id: 'cover',
       name: cov.name === mon.signatureMove ? `${cov.type} Smash` : cov.name,
       type: cov.type,
-      baseDmg: 26,
-      powerCost: 18,
+      baseDmg: 28,
+      powerCost: 16,
       defDrop: 18,
-      maxUses: 3,
-      usesLeft: 3,
+      maxUses: 4,
+      usesLeft: 4,
     },
     {
       id: 'sig',
       name: mon.signatureMove || `${primaryType} Ultima`,
       type: primaryType,
-      baseDmg: 38,
-      powerCost: 30,
+      baseDmg: 40,
+      powerCost: 22,
       defDrop: 24,
       maxUses: 2,
       usesLeft: 2,
@@ -152,7 +152,7 @@ export function buildDuelMoves(mon, isMarvel = false) {
 }
 
 function makeFighter(mon, isMarvel = false) {
-  const maxHp = Math.max(95, Math.min(140, Math.round(90 + (mon.stats?.hp || 75) * 0.28 + (mon.ovr - 75) * 0.35)));
+  const maxHp = Math.max(110, Math.min(132, Math.round(110 + (mon.stats?.hp || 75) * 0.12 + (mon.ovr - 75) * 0.2)));
   return {
     dex: mon.dex,
     name: mon.name,
@@ -286,12 +286,13 @@ export function executeBattleTurn(battle, actingTeamId, { moveIndex = 0, switchI
     return { ok: false, reason: `${move.name} has 0 uses left! Pick another attack.` };
   }
 
-  const typeMult = getDuelMoveMultiplier(move.type, defender.types);
-  const powerScale = Math.max(0.25, attacker.powerPct / 100);
-  const defScale = 100 / Math.max(45, defender.defPct);
-  const ovrFactor = 0.85 + (attacker.ovr / 100) * 0.35;
+  const rawMult = getDuelMoveMultiplier(move.type, defender.types);
+  const typeMult = rawMult >= 2 ? 1.45 : rawMult <= 0.5 ? 0.72 : 1.0;
+  const powerScale = 0.45 + 0.55 * (attacker.powerPct / 100);
+  const defScale = 100 / (60 + defender.defPct * 0.4);
+  const ovrFactor = 0.94 + Math.max(0, Math.min(25, attacker.ovr - 75)) * 0.004;
 
-  const damage = Math.max(6, Math.round(move.baseDmg * powerScale * defScale * typeMult * ovrFactor));
+  const damage = Math.max(5, Math.round(move.baseDmg * powerScale * defScale * typeMult * ovrFactor));
 
   move.usesLeft = Math.max(0, move.usesLeft - 1);
   attacker.powerPct = Math.max(0, attacker.powerPct - move.powerCost);
