@@ -124,6 +124,14 @@ export class MultiplayerClient {
     return this._post('/react', { playerId: this.playerId, emoji });
   }
 
+  async sendBattlePick(slotIndex) {
+    return this._post('/battle-pick', { playerId: this.playerId, slotIndex });
+  }
+
+  async sendBattleMove({ moveIndex, switchIndex }) {
+    return this._post('/battle-move', { playerId: this.playerId, moveIndex, switchIndex });
+  }
+
   async finishEarly() {
     return this._post('/finish', { playerId: this.playerId });
   }

@@ -30,15 +30,14 @@
 
     <div class="topbar-actions">
       <button id="btn-pool" class="btn-header" type="button">All Characters</button>
-      <button id="btn-rules" class="btn-header" type="button">Rules</button>
-      <button id="btn-sound" class="btn-header" type="button">
+      <button id="btn-sound" class="btn-header btn-header-compact" type="button" title="Sound">
         <span id="sound-icon">🔊</span>
-        <span id="sound-label">Sound</span>
+        <span id="sound-label" class="hide-xs">Sound</span>
       </button>
       <button id="btn-finish-early" class="btn-header btn-header-accent hidden" type="button">
         End &amp; Results
       </button>
-      <button id="btn-exit" class="btn-header hidden" type="button">Exit</button>
+      <button id="btn-exit" class="btn-header btn-header-compact hidden" type="button">Exit</button>
     </div>
   </header>
 
@@ -77,6 +76,11 @@
     </section>
 
     <section id="view-finale" class="view-finale hidden"></section>
+    <section id="view-battle" class="view-battle hidden"></section>
+
+    <footer class="app-footer">
+      <button id="btn-rules" class="btn-footer-rules" type="button">Auction Rules &amp; Info</button>
+    </footer>
   </main>
 
   <!-- RULES MODAL -->

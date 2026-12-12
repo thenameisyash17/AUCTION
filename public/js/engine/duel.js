@@ -1,0 +1,313 @@
+import { getEffectiveness } from './battleSim.js';
+
+const TYPE_STANDARD_MOVE = {
+  Electric: 'Thunderbolt',
+  Fire: 'Flamethrower',
+  Water: 'Hydro Pulse',
+  Grass: 'Energy Ball',
+  Psychic: 'Psychic',
+  Dragon: 'Dragon Claw',
+  Dark: 'Dark Pulse',
+  Ghost: 'Shadow Ball',
+  Fighting: 'Aura Sphere',
+  Steel: 'Iron Tail',
+  Ice: 'Ice Beam',
+  Fairy: 'Moonblast',
+  Rock: 'Stone Edge',
+  Ground: 'Earth Power',
+  Flying: 'Air Slash',
+  Bug: 'Bug Buzz',
+  Poison: 'Sludge Bomb',
+  Normal: 'Hyper Fang',
+};
+
+const TYPE_COVERAGE_MOVE = {
+  Electric: { name: 'Iron Tail', type: 'Steel' },
+  Fire: { name: 'Dragon Claw', type: 'Dragon' },
+  Water: { name: 'Ice Beam', type: 'Ice' },
+  Grass: { name: 'Sludge Bomb', type: 'Poison' },
+  Psychic: { name: 'Shadow Ball', type: 'Ghost' },
+  Dragon: { name: 'Thunder Fang', type: 'Electric' },
+  Dark: { name: 'Steel Wing', type: 'Steel' },
+  Ghost: { name: 'Dazzling Gleam', type: 'Fairy' },
+  Fighting: { name: 'Rock Slide', type: 'Rock' },
+  Steel: { name: 'Earthquake', type: 'Ground' },
+  Ice: { name: 'Water Pulse', type: 'Water' },
+  Fairy: { name: 'Psyshock', type: 'Psychic' },
+  Rock: { name: 'Brick Break', type: 'Fighting' },
+  Ground: { name: 'Crunch', type: 'Dark' },
+  Flying: { name: 'Steel Wing', type: 'Steel' },
+  Bug: { name: 'Aerial Ace', type: 'Flying' },
+  Poison: { name: 'Night Slash', type: 'Dark' },
+  Normal: { name: 'Close Combat', type: 'Fighting' },
+};
+
+export function buildPokemonMoves(mon) {
+  const primaryType = mon.types?.[0] || 'Normal';
+  const secondaryType = mon.types?.[1] || null;
+  const stdName = TYPE_STANDARD_MOVE[primaryType] || 'Power Strike';
+  const cov = secondaryType
+    ? { name: TYPE_STANDARD_MOVE[secondaryType] || `${secondaryType} Strike`, type: secondaryType }
+    : (TYPE_COVERAGE_MOVE[primaryType] || { name: 'Iron Tail', type: 'Steel' });
+
+  return [
+    {
+      id: 'quick',
+      name: 'Quick Attack',
+      type: 'Normal',
+      baseDmg: 20,
+      powerCost: 12,
+      defDrop: 10,
+      maxUses: 5,
+      usesLeft: 5,
+    },
+    {
+      id: 'primary',
+      name: stdName === mon.signatureMove ? `${primaryType} Burst` : stdName,
+      type: primaryType,
+      baseDmg: 28,
+      powerCost: 20,
+      defDrop: 16,
+      maxUses: 3,
+      usesLeft: 3,
+    },
+    {
+      id: 'cover',
+      name: cov.name,
+      type: cov.type,
+      baseDmg: 26,
+      powerCost: 18,
+      defDrop: 18,
+      maxUses: 3,
+      usesLeft: 3,
+    },
+    {
+      id: 'sig',
+      name: mon.signatureMove || `${primaryType} Ultima`,
+      type: primaryType,
+      baseDmg: 38,
+      powerCost: 30,
+      defDrop: 24,
+      maxUses: 2,
+      usesLeft: 2,
+    },
+  ];
+}
+
+function makeFighter(mon) {
+  const maxHp = Math.max(95, Math.min(140, Math.round(90 + (mon.stats?.hp || 75) * 0.28 + (mon.ovr - 75) * 0.35)));
+  return {
+    dex: mon.dex,
+    name: mon.name,
+    types: mon.types || ['Normal'],
+    role: mon.role,
+    ovr: mon.ovr,
+    stats: mon.stats,
+    ability: mon.ability,
+    signatureMove: mon.signatureMove,
+    shiny: Boolean(mon.shiny),
+    isLegendary: Boolean(mon.isLegendary),
+    hp: maxHp,
+    maxHp,
+    powerPct: 100,
+    defPct: 100,
+    fainted: false,
+    faintReason: '',
+    moves: buildPokemonMoves(mon),
+  };
+}
+
+export function createBattleState(teams) {
+  const sides = (teams || []).slice(0, 2).map((t) => ({
+    teamId: t.id,
+    teamName: t.name,
+    short: t.short,
+    color: t.color,
+    emblemDex: t.emblemDex,
+    isHuman: Boolean(t.isHuman),
+    playerId: t.playerId,
+    leadPicked: !t.isHuman, // AI picks immediately; humans pick their starting fighter
+    activeIdx: 0,
+    roster: (t.squad || []).slice(0, 3).map(makeFighter),
+  }));
+
+  const bothReady = sides.every((s) => s.leadPicked);
+  const spd0 = sides[0]?.roster[0]?.stats?.spe || 80;
+  const spd1 = sides[1]?.roster[0]?.stats?.spe || 80;
+  const firstTurnTeamId = spd0 >= spd1 ? sides[0]?.teamId : sides[1]?.teamId;
+
+  return {
+    status: bothReady ? 'ACTIVE' : 'PICK_LEAD', // PICK_LEAD | ACTIVE | FINISHED
+    turnNumber: 1,
+    turnTeamId: firstTurnTeamId,
+    winnerTeamId: null,
+    sides,
+    log: [
+      bothReady
+        ? `${sides[0]?.teamName || 'P1'} vs ${sides[1]?.teamName || 'P2'} — Battle Begins!`
+        : 'Both teams: select your starting Pokémon from your 3 drafted picks!',
+    ],
+  };
+}
+
+function nextAliveIndex(roster) {
+  return roster.findIndex((f) => !f.fainted && f.hp > 0 && f.powerPct > 0 && f.moves.some((m) => m.usesLeft > 0));
+}
+
+export function selectLeadPokemon(battle, teamId, slotIdx) {
+  if (!battle || (battle.status !== 'PICK_LEAD' && battle.status !== 'ACTIVE')) {
+    return { ok: false, reason: 'Battle is finished' };
+  }
+  const side = battle.sides.find((s) => s.teamId === teamId);
+  if (!side) return { ok: false, reason: 'Team not found' };
+  const idx = Number(slotIdx);
+  const mon = side.roster[idx];
+  if (!mon || mon.fainted) return { ok: false, reason: 'Invalid Pokémon' };
+
+  side.activeIdx = idx;
+  side.leadPicked = true;
+
+  if (battle.status === 'PICK_LEAD') {
+    battle.log.unshift(`${side.short} selected ${mon.name} to lead!`);
+    if (battle.sides.every((s) => s.leadPicked)) {
+      battle.status = 'ACTIVE';
+      const f0 = battle.sides[0].roster[battle.sides[0].activeIdx];
+      const f1 = battle.sides[1].roster[battle.sides[1].activeIdx];
+      battle.turnTeamId = (f0?.stats?.spe || 80) >= (f1?.stats?.spe || 80)
+        ? battle.sides[0].teamId
+        : battle.sides[1].teamId;
+      battle.log.unshift(`⚔️ ${f0?.name} vs ${f1?.name} — Battle Start!`);
+    }
+    if (battle.log.length > 16) battle.log.length = 16;
+    return { ok: true };
+  }
+
+  return executeBattleTurn(battle, teamId, { switchIndex: idx });
+}
+
+export function executeBattleTurn(battle, actingTeamId, { moveIndex = 0, switchIndex = null } = {}) {
+  if (!battle || battle.status !== 'ACTIVE') {
+    return { ok: false, reason: battle?.status === 'PICK_LEAD' ? 'Select starting Pokémon first' : 'Battle finished' };
+  }
+  if (battle.turnTeamId !== actingTeamId) {
+    return { ok: false, reason: 'Wait for your turn' };
+  }
+
+  const atkSideIdx = battle.sides.findIndex((s) => s.teamId === actingTeamId);
+  const defSideIdx = atkSideIdx === 0 ? 1 : 0;
+  const atkSide = battle.sides[atkSideIdx];
+  const defSide = battle.sides[defSideIdx];
+  if (!atkSide || !defSide) return { ok: false, reason: 'Invalid teams' };
+
+  if (switchIndex !== null && switchIndex !== undefined) {
+    const idx = Number(switchIndex);
+    const target = atkSide.roster[idx];
+    if (!target || target.fainted || idx === atkSide.activeIdx) {
+      return { ok: false, reason: 'Cannot switch to that Pokémon' };
+    }
+    atkSide.activeIdx = idx;
+    battle.log.unshift(`${atkSide.short} sent out ${target.name} (HP ${target.hp}, PWR ${target.powerPct}%)!`);
+    if (battle.log.length > 16) battle.log.length = 16;
+    battle.turnNumber += 1;
+    battle.turnTeamId = defSide.teamId;
+    return { ok: true };
+  }
+
+  const attacker = atkSide.roster[atkSide.activeIdx];
+  const defender = defSide.roster[defSide.activeIdx];
+  if (!attacker || attacker.fainted || !defender || defender.fainted) {
+    return { ok: false, reason: 'No active Pokémon ready' };
+  }
+
+  const move = attacker.moves[Number(moveIndex)];
+  if (!move) return { ok: false, reason: 'Invalid attack' };
+  if (move.usesLeft <= 0) {
+    return { ok: false, reason: `${move.name} has 0 uses left! Pick another attack.` };
+  }
+
+  const typeMult = getEffectiveness(move.type, defender.types);
+  const powerScale = Math.max(0.25, attacker.powerPct / 100);
+  const defScale = 100 / Math.max(45, defender.defPct);
+  const ovrFactor = 0.85 + (attacker.ovr / 100) * 0.35;
+
+  const damage = Math.max(6, Math.round(move.baseDmg * powerScale * defScale * typeMult * ovrFactor));
+
+  move.usesLeft = Math.max(0, move.usesLeft - 1);
+  attacker.powerPct = Math.max(0, attacker.powerPct - move.powerCost);
+  defender.hp = Math.max(0, defender.hp - damage);
+  defender.defPct = Math.max(20, defender.defPct - move.defDrop);
+
+  const multNote = typeMult >= 2 ? ' (Super Effective!)' : typeMult <= 0.5 ? ' (Resisted)' : '';
+  battle.log.unshift(
+    `${attacker.name} used ${move.name}${multNote} [${move.usesLeft}/${move.maxUses}]: -${damage} HP & -${move.defDrop}% DEF on ${defender.name} · ${attacker.name} ATK Power ${attacker.powerPct}%`
+  );
+
+  if (defender.hp <= 0) {
+    defender.fainted = true;
+    defender.faintReason = 'HP 0';
+    battle.log.unshift(`💥 ${defender.name} (${defSide.short}) fainted!`);
+    const nextDef = nextAliveIndex(defSide.roster);
+    if (nextDef >= 0) {
+      defSide.activeIdx = nextDef;
+      battle.log.unshift(`${defSide.short} sent out ${defSide.roster[nextDef].name}!`);
+    } else {
+      battle.status = 'FINISHED';
+      battle.winnerTeamId = atkSide.teamId;
+      battle.log.unshift(`🏆 ${atkSide.teamName} wins the 1v1 Pokémon Battle!`);
+      if (battle.log.length > 16) battle.log.length = 16;
+      return { ok: true, finished: true };
+    }
+  }
+
+  const anyMoveLeft = attacker.moves.some((m) => m.usesLeft > 0);
+  if (attacker.powerPct <= 0 || !anyMoveLeft) {
+    attacker.fainted = true;
+    attacker.faintReason = !anyMoveLeft ? 'All Moves 0' : 'Power 0%';
+    battle.log.unshift(`⚡ ${attacker.name} (${atkSide.short}) reached 0 power and fainted!`);
+    const nextAtk = nextAliveIndex(atkSide.roster);
+    if (nextAtk >= 0) {
+      atkSide.activeIdx = nextAtk;
+      battle.log.unshift(`${atkSide.short} sent out ${atkSide.roster[nextAtk].name}!`);
+    } else {
+      battle.status = 'FINISHED';
+      battle.winnerTeamId = defSide.teamId;
+      battle.log.unshift(`🏆 ${defSide.teamName} wins the 1v1 Pokémon Battle!`);
+      if (battle.log.length > 16) battle.log.length = 16;
+      return { ok: true, finished: true };
+    }
+  }
+
+  if (battle.log.length > 16) battle.log.length = 16;
+  battle.turnNumber += 1;
+  battle.turnTeamId = defSide.teamId;
+  return { ok: true };
+}
+
+export function pickAiBattleMove(battle, aiTeamId) {
+  const aiSide = battle?.sides?.find((s) => s.teamId === aiTeamId);
+  const oppSide = battle?.sides?.find((s) => s.teamId !== aiTeamId);
+  const aiMon = aiSide?.roster[aiSide.activeIdx];
+  const oppMon = oppSide?.roster[oppSide.activeIdx];
+  if (!aiMon || !oppMon) return { moveIndex: 0 };
+
+  const usable = aiMon.moves
+    .map((m, idx) => ({ m, idx }))
+    .filter(({ m }) => m.usesLeft > 0);
+  if (usable.length === 0) return { moveIndex: 0 };
+
+  let bestIdx = usable[0].idx;
+  let bestScore = -1;
+  for (const { m, idx } of usable) {
+    const mult = getEffectiveness(m.type, oppMon.types);
+    const suicidePenalty =
+      aiMon.powerPct <= m.powerCost && oppMon.hp > 35 && aiSide.roster.filter((f) => !f.fainted).length <= 1
+        ? 0.2
+        : 1;
+    const score = m.baseDmg * mult * suicidePenalty;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = idx;
+    }
+  }
+  return { moveIndex: bestIdx };
+}

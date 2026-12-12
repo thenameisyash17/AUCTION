@@ -76,8 +76,18 @@ export const POKEMON_DATA = {
   pool: POKEMON_POOL,
 };
 
+export const POKEMON_DUEL_DATA = {
+  ...POKEMON_DATA,
+  id: 'pokemon_battle',
+  name: 'Pokémon 1v1 Battle',
+  icon: '⚔️',
+  tagline: '2 Players Only · 3 Pokémon + Attack Duel',
+  maxPlayersStrict: 2,
+};
+
 export const CATEGORIES = [
   POKEMON_DATA,
+  POKEMON_DUEL_DATA,
   MARVEL_DATA,
   DC_DATA,
   BEN10_DATA,
@@ -127,7 +137,7 @@ export function getItemFallbackSvg(item, categoryId = 'pokemon') {
 }
 
 export function getItemDirectArtwork(item, categoryId = 'pokemon', shiny = false) {
-  if (categoryId === 'pokemon') {
+  if (categoryId === 'pokemon' || categoryId === 'pokemon_battle') {
     return getArtworkUrl(item.dex, shiny);
   }
   return CATEGORY_IMAGES[item.dex] || getItemFallbackSvg(item, categoryId);

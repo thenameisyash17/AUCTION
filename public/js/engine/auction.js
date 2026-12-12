@@ -185,12 +185,16 @@ const EXTRA_FRANCHISE_COLORS = [
 ];
 
 export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includeAi = true, formatId = 'quick', modeId = 'mega', humanFranchiseId = null, humanName = 'You', humanFranchiseName = null, humanEmblemDex = null, aiEmblems = null, multiplayerPlayers = null }) {
-  const format = FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick;
-  const mode = MODE_PRESETS[modeId] || MODE_PRESETS.mega;
   const cat = getCategoryConfig(categoryId);
+  const isDuel = categoryId === 'pokemon_battle';
+  const format = isDuel
+    ? { ...FORMAT_PRESETS.quick, minSquad: 3, maxSquad: 3, maxLegendaries: 1, startingPurse: 30.0, potLimit: 4, name: '3v3 Battle' }
+    : (FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick);
+  const baseMode = MODE_PRESETS[modeId] || MODE_PRESETS.mega;
+  const mode = isDuel ? { ...baseMode, retentions: 0, rtmCards: 0 } : baseMode;
   const franchises = cat.franchises;
   const targetHumanId = humanFranchiseId && franchises.some((f) => f.id === humanFranchiseId) ? humanFranchiseId : franchises[0].id;
-  const requestedCount = Number(franchiseCount) || 0;
+  const requestedCount = isDuel ? 2 : (Number(franchiseCount) || 0);
 
   // Build slot descriptors supporting ANY N human players + optional AI fill
   const slotDefs = [];
@@ -323,9 +327,13 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
 export function createInitialAuctionState(config) {
   const categoryId = config.categoryId || 'pokemon';
   const cat = getCategoryConfig(categoryId);
-  const format = FORMAT_PRESETS[config.formatId] || FORMAT_PRESETS.quick;
-  const mode = MODE_PRESETS[config.modeId] || MODE_PRESETS.mega;
-  const { teams, retainedDexSet } = createTeams({ ...config, categoryId });
+  const isDuel = categoryId === 'pokemon_battle';
+  const format = isDuel
+    ? { ...(FORMAT_PRESETS[config.formatId] || FORMAT_PRESETS.quick), minSquad: 3, maxSquad: 3, maxLegendaries: 1, startingPurse: 30.0, potLimit: 4, name: '3v3 Battle' }
+    : (FORMAT_PRESETS[config.formatId] || FORMAT_PRESETS.quick);
+  const baseMode = MODE_PRESETS[config.modeId] || MODE_PRESETS.mega;
+  const mode = isDuel ? { ...baseMode, retentions: 0, rtmCards: 0 } : baseMode;
+  const { teams, retainedDexSet } = createTeams({ ...config, categoryId, franchiseCount: isDuel ? 2 : config.franchiseCount });
   const queue = buildAuctionQueue(config.formatId, retainedDexSet, categoryId);
 
   const firstItem = queue.shift() || null;

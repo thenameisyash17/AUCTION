@@ -147,33 +147,80 @@ button {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .btn-header {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.1);
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   color: #E2E8F0;
-  font-size: 0.8rem;
+  font-size: 0.77rem;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.btn-header-compact {
+  padding: 0 9px;
 }
 
 .btn-header:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.2);
   color: #FFFFFF;
 }
 
 .btn-header-accent {
   background: #2563EB;
+  border-color: #3B82F6;
   color: #FFFFFF;
 }
 
 .btn-header-accent:hover {
   background: #1D4ED8;
+}
+
+.app-footer {
+  margin: 20px auto 4px;
+  text-align: center;
+}
+
+.btn-footer-rules {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 5px 14px;
+  border-radius: 999px;
+}
+
+.btn-footer-rules:hover {
+  background: #FFFFFF;
+  color: var(--text-main);
+}
+
+#details-modal .stat-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#details-modal .stat-row {
+  grid-template-columns: 118px 1fr 34px;
+}
+
+#details-modal .stat-lbl {
+  font-size: 0.76rem;
+  text-align: left;
+  color: var(--text-secondary);
 }
 
 /* CONTAINER & CARDS */
@@ -1989,11 +2036,23 @@ kbd {
 }
 
 @media (max-width: 640px) {
-  .topbar { padding: 7px 10px; gap: 5px; }
+  .topbar { padding: 7px 10px; gap: 6px; }
   .brand-sub { display: none; }
+  .hide-xs { display: none; }
   .topbar-status { display: inline-flex; width: auto; order: 2; }
-  .topbar-actions { gap: 4px; order: 3; width: 100%; justify-content: flex-end; }
-  .btn-header { padding: 4px 8px; font-size: 0.72rem; }
+  .topbar-actions {
+    gap: 5px;
+    order: 3;
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .btn-header {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 0.72rem;
+    border-radius: 7px;
+  }
+  .btn-header-compact { padding: 0 8px; }
   .status-chip { font-size: 0.7rem; padding: 3px 8px; }
 
   .input-text, .select-input { font-size: 16px; }
@@ -2273,4 +2332,191 @@ kbd {
   15% { opacity: 1; transform: translateY(0px) scale(1.04); }
   75% { opacity: 1; transform: translateY(-70px) scale(1); }
   100% { opacity: 0; transform: translateY(-108px) scale(0.95); }
+}
+
+/* 1V1 POKEMON BATTLE ARENA */
+.view-battle {
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.battle-banner {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.battle-roster-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.battle-team-box {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px;
+}
+
+.battle-team-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.battle-slot-btn {
+  padding: 6px 5px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.battle-slot-btn.active {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.battle-slot-btn.fainted {
+  opacity: 0.45;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
+.battle-slot-btn img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.battle-arena-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.fighter-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-sm);
+}
+
+.fighter-card.is-turn {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16);
+}
+
+.fighter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.fighter-art {
+  width: 112px;
+  height: 112px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.fighter-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fighter-meter-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.fighter-bar-track {
+  height: 9px;
+  background: #E2E8F0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.fighter-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.battle-moves-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 13px 14px;
+}
+
+.battle-moves-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.move-btn {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-subtle);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.move-btn:hover:not(:disabled) {
+  background: #FFFFFF;
+  border-color: var(--blue);
+  transform: translateY(-1px);
+}
+
+.move-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.battle-log-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+}
+
+@media (max-width: 640px) {
+  .battle-roster-strip,
+  .battle-arena-grid {
+    grid-template-columns: 1fr;
+  }
+  .fighter-art { width: 88px; height: 88px; }
+  .battle-moves-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .move-btn { padding: 8px 9px; }
 }

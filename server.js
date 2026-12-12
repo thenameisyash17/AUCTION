@@ -16,6 +16,7 @@ import {
 } from './public/js/engine/auction.js';
 import { getAiQuip, pickAiBidder, shouldAiUseRtm } from './public/js/engine/ai.js';
 import { getCategoryConfig, pickRandomPowerfulEmblem } from './public/js/data/categories.js';
+import { createBattleState, executeBattleTurn, pickAiBattleMove, selectLeadPokemon } from './public/js/engine/duel.js';
 
 function resolvePlayerFranchise(categoryId, franchiseId, rawName, rawEmblemDex, excludeDexSet = null) {
   const cat = getCategoryConfig(categoryId);
@@ -243,6 +244,16 @@ function advanceToNextLot(room) {
   if (!st) return;
 
   if (allTeamsFull(st.teams, st.rules)) {
+    if (st.rules.categoryId === 'pokemon_battle') {
+      st.phase = 'BATTLE';
+      st.currentLot = null;
+      st.battle = createBattleState(st.teams);
+      room.status = 'BATTLE';
+      pushFeed(st, 'system', '3v3 Pokémon Draft Complete! Entering Turn-Based Battle Arena!');
+      saveRooms();
+      broadcastRoom(room);
+      return;
+    }
     st.phase = 'FINISHED';
     st.currentLot = null;
     room.status = 'FINISHED';
@@ -266,6 +277,15 @@ function advanceToNextLot(room) {
   }
 
   if (!nextItem) {
+    if (st.rules.categoryId === 'pokemon_battle' && st.teams.every((t) => t.squad.length > 0)) {
+      st.phase = 'BATTLE';
+      st.currentLot = null;
+      st.battle = createBattleState(st.teams);
+      room.status = 'BATTLE';
+      saveRooms();
+      broadcastRoom(room);
+      return;
+    }
     st.phase = 'FINISHED';
     st.currentLot = null;
     room.status = 'FINISHED';
@@ -511,11 +531,12 @@ const server = http.createServer(async (req, res) => {
         const hostName = String(body.hostName || 'Host').trim().slice(0, 20) || 'Host';
         const franchiseId = String(body.franchiseId || 'kanto');
         const rawCount = body.franchiseCount === 0 || body.franchiseCount === '0' ? 0 : Number(body.franchiseCount ?? 0);
+        const categoryId = String(body.categoryId || 'pokemon');
         const config = {
-          categoryId: String(body.categoryId || 'pokemon'),
+          categoryId,
           formatId: body.formatId || 'quick',
           modeId: body.modeId || 'mega',
-          franchiseCount: rawCount <= 0 ? 0 : Math.max(2, Math.floor(rawCount)),
+          franchiseCount: categoryId === 'pokemon_battle' ? 2 : (rawCount <= 0 ? 0 : Math.max(2, Math.floor(rawCount))),
           includeAi: body.includeAi !== false,
         };
         const { franchiseName, emblemDex } = resolvePlayerFranchise(
@@ -579,7 +600,16 @@ const server = http.createServer(async (req, res) => {
             return sendJson(res, 400, { error: 'Auction already started' });
           }
           if (room.config.franchiseCount > 0 && room.players.length >= room.config.franchiseCount) {
-            return sendJson(res, 400, { error: 'Room is full' });
+            return sendJson(
+              res,
+              400,
+              {
+                error:
+                  room.config.categoryId === 'pokemon_battle'
+                    ? 'New Pokémon Battle allows 2 players only (Room full)'
+                    : 'Room is full',
+              }
+            );
           }
           const playerName = String(body.playerName || 'Player').trim().slice(0, 20) || 'Player';
           if (
@@ -731,9 +761,73 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, { ok: true });
         }
 
+        if (req.method === 'POST' && sub === '/battle-pick') {
+          if (room.status !== 'BATTLE' || !room.auction?.battle) {
+            return sendJson(res, 400, { error: 'Battle not active' });
+          }
+          const team = room.auction.teams.find((t) => t.playerId === body.playerId);
+          if (!team) return sendJson(res, 403, { error: 'Team not found' });
+          const result = selectLeadPokemon(room.auction.battle, team.id, body.slotIndex);
+          if (!result.ok) return sendJson(res, 400, { error: result.reason });
+          saveRooms();
+          broadcastRoom(room);
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && sub === '/battle-move') {
+          if (room.status !== 'BATTLE' || !room.auction?.battle) {
+            return sendJson(res, 400, { error: 'Battle not active' });
+          }
+          const team = room.auction.teams.find((t) => t.playerId === body.playerId);
+          if (!team) return sendJson(res, 403, { error: 'Team not found' });
+          const result = executeBattleTurn(room.auction.battle, team.id, {
+            moveIndex: body.moveIndex,
+            switchIndex: body.switchIndex,
+          });
+          if (!result.ok) return sendJson(res, 400, { error: result.reason });
+
+          if (room.auction.battle.status === 'FINISHED') {
+            room.auction.phase = 'FINISHED';
+            room.status = 'FINISHED';
+          } else {
+            // If opponent is an AI team and it's AI's turn, respond automatically after 700ms
+            const oppTeam = room.auction.teams.find((t) => t.id === room.auction.battle.turnTeamId);
+            if (oppTeam && !oppTeam.isHuman) {
+              setTimeout(() => {
+                if (!rooms.has(room.code) || room.status !== 'BATTLE' || !room.auction?.battle) return;
+                if (room.auction.battle.turnTeamId !== oppTeam.id || room.auction.battle.status !== 'ACTIVE') return;
+                const aiMove = pickAiBattleMove(room.auction.battle, oppTeam.id);
+                executeBattleTurn(room.auction.battle, oppTeam.id, aiMove);
+                if (room.auction.battle.status === 'FINISHED') {
+                  room.auction.phase = 'FINISHED';
+                  room.status = 'FINISHED';
+                }
+                saveRooms();
+                broadcastRoom(room);
+              }, 700);
+            }
+          }
+          saveRooms();
+          broadcastRoom(room);
+          return sendJson(res, 200, { ok: true });
+        }
+
         if (req.method === 'POST' && sub === '/finish') {
           if (body.playerId !== room.hostId) {
             return sendJson(res, 403, { error: 'Only host can finish' });
+          }
+          if (
+            room.status === 'AUCTION' &&
+            room.auction?.rules?.categoryId === 'pokemon_battle' &&
+            room.auction.teams.every((t) => t.squad.length > 0)
+          ) {
+            room.auction.phase = 'BATTLE';
+            room.auction.currentLot = null;
+            room.auction.battle = createBattleState(room.auction.teams);
+            room.status = 'BATTLE';
+            saveRooms();
+            broadcastRoom(room);
+            return sendJson(res, 200, { ok: true });
           }
           if (room.auction) {
             room.auction.phase = 'FINISHED';

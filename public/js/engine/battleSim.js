@@ -15,7 +15,7 @@ export function getEffectiveness(attackType, defenderTypes) {
 
 export function analyzeSquad(team, rules) {
   const rolesList = rules?.roles || ROLES;
-  const isPokemon = !rules?.categoryId || rules.categoryId === 'pokemon';
+  const isPokemon = !rules?.categoryId || rules.categoryId === 'pokemon' || rules.categoryId === 'pokemon_battle';
   const squad = team.squad || [];
   if (squad.length === 0) {
     return {
