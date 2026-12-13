@@ -80,15 +80,16 @@ export function analyzeSquad(team, rules) {
   const sortedByPrice = [...squad].sort((a, b) => (b.pricePaid || 0) - (a.pricePaid || 0));
 
   const meetsMin = squad.length >= (rules?.minSquad || 6);
-  const roleBonus = rolesCovered.length * 3.8;
-  const missingRolePenalty = missingRoles.length * 2.5;
-  const coverageBonus = (offensiveCoverageCount / ALL_TYPES.length) * 18;
+  const starTierAvg = squad.reduce((acc, m) => acc + Math.pow(Math.max(1, (m.ovr || 75) - 65) / 10, 1.45), 0) / squad.length;
+  const roleBonus = rolesCovered.length * 3.5;
+  const missingRolePenalty = missingRoles.length * 2.2;
+  const coverageBonus = (offensiveCoverageCount / ALL_TYPES.length) * 16;
   const weaknessPenalty = sharedWeaknesses.reduce((acc, w) => acc + w.net * 2.8, 0);
-  const minPenalty = meetsMin ? 0 : (rules.minSquad - squad.length) * 10;
+  const minPenalty = meetsMin ? 0 : (rules.minSquad - squad.length) * 8;
 
   const powerScore = Math.max(
     10,
-    Math.min(99, Math.round(avgOvr * 0.70 + roleBonus + coverageBonus - missingRolePenalty - weaknessPenalty - minPenalty))
+    Math.min(99, Math.round(avgOvr * 0.62 + starTierAvg * 4.2 + roleBonus + coverageBonus - missingRolePenalty - weaknessPenalty - minPenalty))
   );
 
   return {
@@ -125,8 +126,8 @@ function simulateMatch(teamA, teamB, rules) {
     const multA = Math.max(...monA.types.map((t) => getEffectiveness(t, monB.types)));
     const multB = Math.max(...monB.types.map((t) => getEffectiveness(t, monA.types)));
 
-    const roundPowerA = monA.ovr + (multA >= 2 ? 9 : multA <= 0.5 ? -5 : 0) + (monA.stats.spe > monB.stats.spe ? 3 : 0);
-    const roundPowerB = monB.ovr + (multB >= 2 ? 9 : multB <= 0.5 ? -5 : 0) + (monB.stats.spe > monA.stats.spe ? 3 : 0);
+    const roundPowerA = monA.ovr * 1.25 + (multA >= 2 ? 7 : multA <= 0.5 ? -4 : 0) + (monA.stats.spe > monB.stats.spe ? 2 : 0);
+    const roundPowerB = monB.ovr * 1.25 + (multB >= 2 ? 7 : multB <= 0.5 ? -4 : 0) + (monB.stats.spe > monA.stats.spe ? 2 : 0);
 
     if (roundPowerA >= roundPowerB) {
       scoreA += 4;

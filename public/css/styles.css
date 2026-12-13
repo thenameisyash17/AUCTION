@@ -33,7 +33,11 @@
 
 html, body {
   min-height: 100vh;
-  background: var(--bg-page);
+  background:
+    radial-gradient(1200px 600px at 15% -10%, rgba(37, 99, 235, 0.22), transparent 60%),
+    radial-gradient(900px 500px at 85% 0%, rgba(16, 185, 129, 0.16), transparent 55%),
+    linear-gradient(180deg, #0B1120 0%, #111827 55%, #0F172A 100%);
+  background-attachment: fixed;
   color: var(--text-main);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -65,13 +69,16 @@ button {
   z-index: 40;
   height: 58px;
   padding: 0 24px;
-  background: var(--bg-header);
+  background: rgba(11, 17, 32, 0.82);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.15);
+  box-shadow: 0 8px 28px rgba(2, 6, 23, 0.35);
 }
 
 .brand {
@@ -177,6 +184,17 @@ button {
   color: #FFFFFF;
 }
 
+.btn-header-glow {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(234, 88, 12, 0.25));
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #FDE68A;
+}
+
+.btn-header-glow:hover {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.4), rgba(234, 88, 12, 0.4));
+  color: #FFFFFF;
+}
+
 .btn-header-accent {
   background: #2563EB;
   border-color: #3B82F6;
@@ -231,10 +249,12 @@ button {
 }
 
 .card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.22);
   overflow: hidden;
 }
 
@@ -337,12 +357,13 @@ button {
   font-size: clamp(1.65rem, 3vw, 2.25rem);
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: var(--text-main);
+  color: #F8FAFC;
   margin-bottom: 8px;
+  text-shadow: 0 2px 16px rgba(37, 99, 235, 0.25);
 }
 
 .lobby-hero p {
-  color: var(--text-secondary);
+  color: #CBD5E1;
   font-size: 0.95rem;
   line-height: 1.5;
 }
@@ -355,11 +376,13 @@ button {
 }
 
 .lobby-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: var(--radius-lg);
   padding: 20px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.22);
 }
 
 .section-title {
@@ -1596,12 +1619,175 @@ button {
 /* ================= FINALE VIEW ================= */
 .finale-banner {
   text-align: center;
-  padding: 26px;
+  padding: 24px;
   border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.24);
   margin-bottom: 18px;
+}
+
+.finale-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.finale-margin-pill {
+  display: inline-block;
+  margin: 4px auto 10px;
+  padding: 5px 14px;
+  border-radius: 99px;
+  background: #DCFCE7;
+  color: #15803D;
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+
+.finale-reason-copy {
+  max-width: 720px;
+  margin: 0 auto;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.finale-explain-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.finale-explain-pill {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.finale-explain-pill strong {
+  font-size: 0.78rem;
+  color: var(--text-main);
+}
+
+.finale-explain-pill span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.finale-vs-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.finale-vs-side {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1.5px solid var(--border);
+}
+
+.finale-vs-side.is-winner {
+  background: linear-gradient(135deg, #F0FDF4, #FFFFFF);
+}
+
+.finale-vs-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.finale-vs-metrics > div {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.finale-vs-metrics span {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.finale-vs-metrics strong {
+  font-size: 0.82rem;
+  color: var(--text-main);
+}
+
+.finale-squad-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.finale-char-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.finale-char-pill strong {
+  font-family: var(--font-mono);
+  color: var(--primary);
+}
+
+.btn-pot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: rgba(37, 99, 235, 0.12);
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  color: #1D4ED8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.btn-pot-pill:hover {
+  background: rgba(37, 99, 235, 0.2);
+}
+
+.rate-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 99px;
+  background: #E2E8F0;
+  overflow: hidden;
+  margin: 4px 0 5px;
+}
+
+.rate-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+}
+
+.status-tag.upcoming {
+  background: #EFF6FF;
+  color: #1D4ED8;
 }
 
 .finale-banner h1 {
@@ -2054,7 +2240,8 @@ kbd {
 }
 
 @media (max-width: 640px) {
-  .topbar { padding: 7px 10px; gap: 6px; }
+  .topbar { height: auto; min-height: 54px; flex-wrap: wrap; padding: 7px 10px; gap: 6px; }
+  .topbar-actions { flex-wrap: wrap; }
   .brand-sub { display: none; }
   .hide-xs { display: none; }
   .topbar-status { display: inline-flex; width: auto; order: 2; }
@@ -2535,7 +2722,9 @@ kbd {
 
 @media (max-width: 640px) {
   .battle-roster-strip,
-  .battle-arena-grid {
+  .battle-arena-grid,
+  .finale-explain-strip,
+  .finale-vs-grid {
     grid-template-columns: 1fr;
   }
   .fighter-art { width: 88px; height: 88px; }

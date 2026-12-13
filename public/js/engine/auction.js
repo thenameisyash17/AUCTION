@@ -155,8 +155,37 @@ function shuffle(arr) {
   return copy;
 }
 
-export function buildAuctionQueue(formatId, retainedDexSet = new Set(), categoryId = 'pokemon') {
-  const format = FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick;
+export function resolveAuctionFormat(formatId = 'quick', isDuel = false, squadSize = 0) {
+  const base = FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick;
+  if (isDuel) {
+    return {
+      ...base,
+      minSquad: 3,
+      maxSquad: 3,
+      maxLegendaries: 1,
+      startingPurse: 30.0,
+      potLimit: 4,
+      name: '3v3 Battle',
+    };
+  }
+  const parsedSize = Number(squadSize) || 0;
+  if (parsedSize >= 3 && parsedSize <= 15) {
+    const cleanSize = Math.floor(parsedSize);
+    return {
+      ...base,
+      minSquad: cleanSize,
+      maxSquad: cleanSize,
+      maxLegendaries: Math.max(1, Math.round(cleanSize / 3)),
+      startingPurse: Math.max(30, roundCr(cleanSize * 10)),
+      potLimit: Math.max(6, Math.ceil(cleanSize * 1.4)),
+      name: `${cleanSize} per Team (${base.name})`,
+    };
+  }
+  return base;
+}
+
+export function buildAuctionQueue(formatOrId, retainedDexSet = new Set(), categoryId = 'pokemon') {
+  const format = typeof formatOrId === 'object' && formatOrId ? formatOrId : (FORMAT_PRESETS[formatOrId] || FORMAT_PRESETS.quick);
   const cat = getCategoryConfig(categoryId);
   const queue = [];
 
@@ -184,12 +213,10 @@ const EXTRA_FRANCHISE_COLORS = [
   '#DB2777', '#CA8A04', '#4F46E5', '#0D9488', '#BE123C', '#65A30D',
 ];
 
-export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includeAi = true, formatId = 'quick', modeId = 'mega', humanFranchiseId = null, humanName = 'You', humanFranchiseName = null, humanEmblemDex = null, aiEmblems = null, multiplayerPlayers = null }) {
+export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includeAi = true, formatId = 'quick', squadSize = 0, modeId = 'mega', humanFranchiseId = null, humanName = 'You', humanFranchiseName = null, humanEmblemDex = null, aiEmblems = null, multiplayerPlayers = null }) {
   const cat = getCategoryConfig(categoryId);
   const isDuel = isDuelCategory(categoryId);
-  const format = isDuel
-    ? { ...FORMAT_PRESETS.quick, minSquad: 3, maxSquad: 3, maxLegendaries: 1, startingPurse: 30.0, potLimit: 4, name: '3v3 Battle' }
-    : (FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick);
+  const format = resolveAuctionFormat(formatId, isDuel, squadSize);
   const baseMode = MODE_PRESETS[modeId] || MODE_PRESETS.mega;
   const mode = isDuel ? { ...baseMode, retentions: 0, rtmCards: 0 } : baseMode;
   const franchises = cat.franchises;
@@ -328,13 +355,11 @@ export function createInitialAuctionState(config) {
   const categoryId = config.categoryId || 'pokemon';
   const cat = getCategoryConfig(categoryId);
   const isDuel = isDuelCategory(categoryId);
-  const format = isDuel
-    ? { ...(FORMAT_PRESETS[config.formatId] || FORMAT_PRESETS.quick), minSquad: 3, maxSquad: 3, maxLegendaries: 1, startingPurse: 30.0, potLimit: 4, name: '3v3 Battle' }
-    : (FORMAT_PRESETS[config.formatId] || FORMAT_PRESETS.quick);
+  const format = resolveAuctionFormat(config.formatId, isDuel, config.squadSize);
   const baseMode = MODE_PRESETS[config.modeId] || MODE_PRESETS.mega;
   const mode = isDuel ? { ...baseMode, retentions: 0, rtmCards: 0 } : baseMode;
-  const { teams, retainedDexSet } = createTeams({ ...config, categoryId, franchiseCount: isDuel ? 2 : config.franchiseCount });
-  const queue = buildAuctionQueue(config.formatId, retainedDexSet, categoryId);
+  const { teams, retainedDexSet } = createTeams({ ...config, categoryId, franchiseCount: isDuel ? 2 : config.franchiseCount, squadSize: isDuel ? 3 : config.squadSize });
+  const queue = buildAuctionQueue(format, retainedDexSet, categoryId);
 
   const firstItem = queue.shift() || null;
   const currentLot = firstItem

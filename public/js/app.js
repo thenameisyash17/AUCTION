@@ -54,6 +54,7 @@ const appState = {
     franchiseNameDirty: false,
     franchiseEmblems: {},
     formatId: 'quick',
+    squadSize: 0,
     modeId: 'mega',
     franchiseCount: 6,
     includeAi: true,
@@ -361,10 +362,17 @@ function renderTeamBadgeHtml(team, catId = 'pokemon', size = 28, extraClass = ''
   return `<div class="team-badge ${extraClass}" style="width:${size}px;height:${size}px;font-size:${Math.max(10, Math.round(size * 0.36))}px;background:${color}">${escapeHtml(short)}</div>`;
 }
 
+function computeCharacterPowerRate(mon, maxOvr = 99) {
+  const base = Math.pow(Math.max(1, Number(mon?.ovr || 70) - 62), 1.25);
+  const top = Math.pow(Math.max(1, Number(maxOvr || 99) - 62), 1.25);
+  return Math.max(15, Math.min(100, Math.round((base / top) * 100)));
+}
+
 // DOM References
 const el = {
   confettiCanvas: document.getElementById('confetti-canvas'),
   topbarStatus: document.getElementById('topbar-status'),
+  btnPowerRates: document.getElementById('btn-power-rates'),
   btnPool: document.getElementById('btn-pool'),
   poolModal: document.getElementById('pool-modal'),
   btnClosePool: document.getElementById('btn-close-pool'),
@@ -580,7 +588,22 @@ function renderLobby() {
 
         ${
           appState.playMode !== 'join'
-            ? `<div class="form-row" style="grid-template-columns:1fr;margin-top:-6px;">
+            ? `<div class="form-row" style="margin-top:-6px;">
+                <div class="field-group">
+                  <label for="sel-squad-size">Members Per Team</label>
+                  ${
+                    cat.maxPlayersStrict === 2
+                      ? `<select id="sel-squad-size" class="select-input" disabled>
+                          <option value="3" selected>3 Members / Team (1v1 Battle)</option>
+                        </select>`
+                      : `<select id="sel-squad-size" class="select-input">
+                          <option value="0" ${l.squadSize === 0 ? 'selected' : ''}>Format Preset Default</option>
+                          ${[3, 4, 5, 6, 7, 8, 9, 10, 12, 15]
+                            .map((n) => `<option value="${n}" ${l.squadSize === n ? 'selected' : ''}>${n} Members / Team</option>`)
+                            .join('')}
+                        </select>`
+                  }
+                </div>
                 <div class="field-group">
                   <label for="sel-ai-bots">AI Bots</label>
                   <select id="sel-ai-bots" class="select-input">
@@ -591,6 +614,16 @@ function renderLobby() {
               </div>`
             : ''
         }
+
+        <button id="btn-launch-lobby" class="btn-primary lobby-cta" style="margin-top:4px;margin-bottom:16px;" type="button">
+          ${
+            appState.playMode === 'solo'
+              ? `🚀 Enter ${escapeHtml(cat.name)} Auction`
+              : appState.playMode === 'create'
+                ? '🚀 Create Multiplayer Room'
+                : '🚀 Join Live Room'
+          }
+        </button>
 
         <div class="section-title">
           <span>Choose Your Franchise</span>
@@ -664,12 +697,18 @@ function renderLobby() {
           <div class="option-cards">
             ${Object.values(FORMAT_PRESETS)
               .map(
-                (fmt) => `
+                (fmt) => {
+                  const customCount = cat.maxPlayersStrict === 2 ? 3 : (l.squadSize > 0 ? l.squadSize : 0);
+                  const slotText = customCount > 0 ? `${customCount} per team` : `${fmt.minSquad}–${fmt.maxSquad} slots`;
+                  const purseAmt = customCount > 0 ? Math.max(30, customCount * 10) : fmt.startingPurse;
+                  const capAmt = customCount > 0 ? Math.max(1, Math.round(customCount / 3)) : fmt.maxLegendaries;
+                  return `
               <button type="button" class="option-card ${l.formatId === fmt.id ? 'selected' : ''}" data-format="${fmt.id}">
                 <h4>${fmt.name}</h4>
-                <p>${fmt.minSquad}–${fmt.maxSquad} slots · ${formatMoney(fmt.startingPurse)} · Max ${fmt.maxLegendaries} ${escapeHtml(cat.capLabel)}</p>
+                <p>${slotText} · ${formatMoney(purseAmt)} · Max ${capAmt} ${escapeHtml(cat.capLabel)}</p>
               </button>
-            `
+            `;
+                }
               )
               .join('')}
           </div>
@@ -718,16 +757,6 @@ function renderLobby() {
           </div>
         `
         }
-
-        <button id="btn-launch-lobby" class="btn-primary lobby-cta" type="button">
-          ${
-            appState.playMode === 'solo'
-              ? `Enter ${escapeHtml(cat.name)} Auction`
-              : appState.playMode === 'create'
-                ? 'Create Multiplayer Room'
-                : 'Join Live Room'
-          }
-        </button>
       </div>
     </div>
   `;
@@ -766,6 +795,12 @@ function renderLobby() {
   const selTeams = document.getElementById('sel-teams');
   selTeams?.addEventListener('change', (e) => {
     appState.lobby.franchiseCount = Number(e.target.value);
+  });
+
+  const selSquadSize = document.getElementById('sel-squad-size');
+  selSquadSize?.addEventListener('change', (e) => {
+    appState.lobby.squadSize = Number(e.target.value) || 0;
+    renderLobby();
   });
 
   const selAiBots = document.getElementById('sel-ai-bots');
@@ -916,6 +951,7 @@ async function handleLobbySubmit() {
       franchiseCount: l.franchiseCount,
       includeAi: l.includeAi,
       formatId: l.formatId,
+      squadSize: l.squadSize,
       modeId: l.modeId,
       humanFranchiseId: l.franchiseId,
       humanName: playerName,
@@ -942,6 +978,7 @@ async function handleLobbySubmit() {
         emblemDex,
         categoryId: l.categoryId,
         formatId: l.formatId,
+        squadSize: l.squadSize,
         modeId: l.modeId,
         franchiseCount: l.franchiseCount,
         includeAi: l.includeAi,
@@ -1933,8 +1970,13 @@ function renderAuctionFull() {
           ? upNext.map((q) => `<span class="up-next-chip">${escapeHtml(q.pokemon.name)}</span>`).join('')
           : '<span class="up-next-chip">Final Lots</span>'
       }
+      <button id="btn-view-upcoming" class="btn-pot-pill" type="button">⏳ Upcoming (${st.queue.length})</button>
+      <button id="btn-view-rates" class="btn-pot-pill" type="button">⚡ Power Rates</button>
     </div>
   `;
+
+  document.getElementById('btn-view-upcoming')?.addEventListener('click', () => openPoolModal('upcoming'));
+  document.getElementById('btn-view-rates')?.addEventListener('click', () => openPoolModal('rates'));
 
   // 3. Center Stage Spotlight Card + Telemetry
   const mon = lot.pokemon;
@@ -2455,113 +2497,191 @@ function renderFinale() {
   const winRates = computeLiveWinProbabilities(st.teams, st.rules);
   const roleCategories = computeRoleCategoryWinRates(st.teams, st.rules);
   const winMap = new Map(winRates.map((w) => [w.team.id, w]));
-  const topWin = winRates[0];
+  const catId = st.rules.categoryId || 'pokemon';
+  const cat = getCategoryConfig(catId);
+  const maxPoolOvr = Math.max(...cat.pool.map((p) => p.ovr || 90), 85);
+
   const battleWinner = st.battle?.winnerTeamId ? st.teams.find((t) => t.id === st.battle.winnerTeamId) : null;
+  const topWin = winRates[0] || null;
+  const runnerUp = winRates[1] || null;
   const champ = battleWinner || (topWin && topWin.winProb > 0 ? topWin.team : result.champion);
-  const champRate = battleWinner ? (winMap.get(battleWinner.id)?.winProb || 100) : (topWin ? topWin.winProb : 0);
+  const champEntry = champ ? winMap.get(champ.id) : topWin;
+  const champRate = battleWinner ? (champEntry?.winProb || 100) : (topWin ? topWin.winProb : 0);
+
+  let marginBadge = 'Final Draft Winner';
+  let winReasonText = 'Finished #1 in overall team strength, realistic character tiers, and squad role balance.';
+  if (battleWinner && st.battle?.sides?.length === 2) {
+    const winSide = st.battle.sides.find((s) => s.teamId === battleWinner.id);
+    const loseSide = st.battle.sides.find((s) => s.teamId !== battleWinner.id);
+    const aliveLeft = winSide ? winSide.roster.filter((f) => f.hp > 0).length : 0;
+    marginBadge = `Won 1v1 Battle (${aliveLeft}/${winSide?.roster?.length || 3} fighters standing)`;
+    winReasonText = `${battleWinner.name} knocked out ${loseSide?.teamName || 'the opponent'} in turn-based 1v1 combat using realistic character durability & attack choices.`;
+  } else if (topWin && runnerUp && topWin.team.id === champ?.id) {
+    const rateMargin = Math.max(0, topWin.winProb - runnerUp.winProb);
+    const scoreMargin = Math.max(0, Math.round((topWin.analysis.powerScore - runnerUp.analysis.powerScore) * 10) / 10);
+    marginBadge = rateMargin > 0
+      ? `Won by +${rateMargin}% Win Odds (+${scoreMargin} Power ahead of #2 ${runnerUp.team.short})`
+      : `+${scoreMargin} Power ahead of #2 ${runnerUp.team.short}`;
+    const cTopStar = [...(champ?.squad || [])].sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+    const rTopStar = [...(runnerUp.team.squad || [])].sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+    winReasonText = `${champ.name} beat ${runnerUp.team.name} with Total Power ${topWin.analysis.powerScore} vs ${runnerUp.analysis.powerScore}${cTopStar ? `, led by ${cTopStar.name} (${computeCharacterPowerRate(cTopStar, maxPoolOvr)}% power rate)` : ''}${rTopStar ? ` vs ${rTopStar.name} (${computeCharacterPowerRate(rTopStar, maxPoolOvr)}%)` : ''}.`;
+  }
 
   recordSeasonHistory(st, topWin);
   const seasonList = getSeasonHistory();
 
   el.viewFinale.innerHTML = `
-    <div class="finale-banner">
-      <div class="lobby-kicker">🏆 Final Overall Winner — ${escapeHtml(st.rules.categoryName || 'Pokémon')}</div>
-      ${champ ? `<div style="display:flex;justify-content:center;margin:10px 0 6px;">${renderTeamBadgeHtml(champ, st.rules.categoryId || 'pokemon', 60)}</div>` : ''}
-      <h1 style="color:${champ?.color || '#0F172A'}">${escapeHtml(champ?.name || 'League Champion')} ${champRate > 0 ? `(${champRate}% Overall Win Rate)` : ''}</h1>
-      <p style="color:var(--text-secondary);">Managed by <strong>${escapeHtml(champ?.ownerName || '')}</strong> · ${champ?.squad.length || 0} sold signings · Remaining Purse ${formatMoney(champ?.purse || 0)}</p>
-      <div style="margin-top:16px;">
-        <button id="btn-new-auction" class="btn-primary" type="button">🔄 Start New Auction</button>
+    <div class="finale-banner finale-banner-clean">
+      <div class="finale-hero-top">
+        <div class="lobby-kicker">🏆 Official Result — ${escapeHtml(st.rules.categoryName || 'Auction')}</div>
+        <button id="btn-new-auction" class="btn-primary" style="padding:9px 18px;font-size:0.86rem;" type="button">🔄 Play Again</button>
+      </div>
+      ${champ ? `<div style="display:flex;justify-content:center;margin:10px 0 8px;">${renderTeamBadgeHtml(champ, catId, 66)}</div>` : ''}
+      <h1 style="color:${champ?.color || '#0F172A'}">${escapeHtml(champ?.name || 'League Champion')} ${champRate > 0 ? `(${champRate}% Win Odds)` : ''}</h1>
+      <div class="finale-margin-pill">${escapeHtml(marginBadge)}</div>
+      <p class="finale-reason-copy">${escapeHtml(winReasonText)}</p>
+      <p style="color:var(--text-muted);font-size:0.82rem;margin-top:6px;">
+        Manager: <strong>${escapeHtml(champ?.ownerName || '')}</strong> · ${champ?.squad.length || 0} characters signed · Purse Left: ${formatMoney(champ?.purse || 0)}
+      </p>
+
+      <div class="finale-explain-strip">
+        <div class="finale-explain-pill"><strong>1. Real Power Rate (60%)</strong><span>Top heroes like Thor (100%) outweigh low-tier units</span></div>
+        <div class="finale-explain-pill"><strong>2. Team Synergy (25%)</strong><span>Balanced Attack, Tank &amp; Support roles add points</span></div>
+        <div class="finale-explain-pill"><strong>3. Star Depth (15%)</strong><span>Match-winners lift head-to-head playoff odds</span></div>
+      </div>
+    </div>
+
+    ${
+      winRates.length >= 2 && runnerUp
+        ? `<div class="lobby-card finale-compare-card" style="margin-bottom:18px;">
+            <div class="section-title">
+              <span>Head-to-Head Breakdown (#1 Winner vs #2 Runner-Up)</span>
+              <span class="badge-muted">Easy Comparison</span>
+            </div>
+            <div class="finale-vs-grid">
+              ${[winRates[0], runnerUp]
+                .map((entry, i) => {
+                  const topChar = [...entry.team.squad].sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+                  return `
+                <div class="finale-vs-side ${i === 0 ? 'is-winner' : ''}" style="border-color:${entry.team.color}55;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                    <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                      ${renderTeamBadgeHtml(entry.team, catId, 34)}
+                      <div style="min-width:0;">
+                        <div style="font-weight:800;font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">#${i + 1} ${escapeHtml(entry.team.name)}</div>
+                        <div style="font-size:0.74rem;color:var(--text-muted);">${escapeHtml(entry.team.ownerName)}</div>
+                      </div>
+                    </div>
+                    <strong style="font-family:var(--font-mono);font-size:1.15rem;color:${i === 0 ? '#15803D' : 'var(--text-secondary)'};">${entry.winProb}%</strong>
+                  </div>
+                  <div class="finale-vs-metrics">
+                    <div><span>Total Power</span><strong>${entry.analysis.powerScore}</strong></div>
+                    <div><span>Avg OVR</span><strong>${entry.analysis.avgOvr || '--'}</strong></div>
+                    <div><span>Role Synergy</span><strong>${entry.analysis.synergyBonus}</strong></div>
+                    <div><span>Best Star</span><strong>${topChar ? `${escapeHtml(topChar.name)} (${computeCharacterPowerRate(topChar, maxPoolOvr)}%)` : '—'}</strong></div>
+                  </div>
+                </div>
+              `;
+                })
+                .join('')}
+            </div>
+          </div>`
+        : ''
+    }
+
+    <div class="lobby-card" style="margin-bottom:18px;">
+      <div class="section-title">
+        <span>Final Standings &amp; Squads (Ranked #1 to #${winRates.length})</span>
+        <span class="badge-muted">Bought Characters</span>
+      </div>
+      <div class="squad-mini-list">
+        ${winRates
+          .map((w) => {
+            const leaderScore = winRates[0]?.analysis?.powerScore || 0;
+            const gapPts = Math.round((w.analysis.powerScore - leaderScore) * 10) / 10;
+            const gapLabel = w.rank === 1 ? 'Champion' : `${gapPts} pts vs #1`;
+            const sortedSquad = [...w.team.squad].sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
+            return `
+          <div class="odds-row ${w.rank === 1 && w.winProb > 0 ? 'is-fav' : ''}">
+            <div class="odds-row-head">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <div class="team-badge" style="width:26px;height:26px;font-size:0.68rem;background:${w.team.color}">#${w.rank}</div>
+                ${renderTeamBadgeHtml(w.team, catId, 32)}
+                <div style="min-width:0;">
+                  <div style="font-weight:800;font-size:0.9rem;">${escapeHtml(w.team.name)} ${w.team.id === appState.myTeamId ? '(You)' : ''}</div>
+                  <div style="font-size:0.73rem;color:var(--text-muted);">${w.count} signed · Power ${w.analysis.powerScore} · Avg OVR ${w.analysis.avgOvr || '--'} · <strong>${gapLabel}</strong></div>
+                </div>
+              </div>
+              <strong style="font-family:var(--font-mono);font-size:1.05rem;color:${w.winProb > 0 && w.rank === 1 ? '#15803D' : 'var(--text-main)'}">${w.winProb}%</strong>
+            </div>
+            <div class="odds-bar-track" style="margin-bottom:8px;">
+              <div class="odds-bar-fill" style="width:${w.winProb}%;background:${w.team.color}"></div>
+            </div>
+            <div class="finale-squad-pills">
+              ${
+                sortedSquad.length > 0
+                  ? sortedSquad
+                      .map((m) => {
+                        const rate = computeCharacterPowerRate(m, maxPoolOvr);
+                        return `<span class="finale-char-pill">${escapeHtml(m.name)} <strong>${rate}%</strong></span>`;
+                      })
+                      .join('')
+                  : '<span style="font-size:0.74rem;color:var(--text-muted);">No characters signed</span>'
+              }
+            </div>
+          </div>
+        `;
+          })
+          .join('')}
       </div>
     </div>
 
     <div class="awards-grid">
       <div class="award-card">
-        <div class="award-kicker">🔨 Golden Gavel (Top Signing)</div>
+        <div class="award-kicker">🏆 Highest Bid Signing</div>
         ${
           result.awards.goldenGavel
-            ? `<div style="font-weight:800;font-size:1.1rem;">${escapeHtml(result.awards.goldenGavel.name)} — ${formatMoney(result.awards.goldenGavel.pricePaid)}</div>
-               <div style="color:var(--text-secondary);font-size:0.82rem;margin-top:4px;">Signed by ${escapeHtml(result.awards.goldenGavel.teamName)} (OVR ${result.awards.goldenGavel.ovr})</div>`
+            ? `<div style="font-weight:800;font-size:1.05rem;">${escapeHtml(result.awards.goldenGavel.name)} — ${formatMoney(result.awards.goldenGavel.pricePaid)}</div>
+               <div style="color:var(--text-secondary);font-size:0.8rem;margin-top:4px;">Signed by ${escapeHtml(result.awards.goldenGavel.teamName)} (OVR ${result.awards.goldenGavel.ovr})</div>`
             : '<div>—</div>'
         }
       </div>
       <div class="award-card">
-        <div class="award-kicker">💎 Moneyball Steal (Best Value)</div>
+        <div class="award-kicker">💎 Best Bargain Buy</div>
         ${
           result.awards.moneyballSteal
-            ? `<div style="font-weight:800;font-size:1.1rem;">${escapeHtml(result.awards.moneyballSteal.name)} — ${formatMoney(result.awards.moneyballSteal.pricePaid)}</div>
-               <div style="color:var(--text-secondary);font-size:0.82rem;margin-top:4px;">OVR ${result.awards.moneyballSteal.ovr} gem for ${escapeHtml(result.awards.moneyballSteal.teamName)}</div>`
+            ? `<div style="font-weight:800;font-size:1.05rem;">${escapeHtml(result.awards.moneyballSteal.name)} — ${formatMoney(result.awards.moneyballSteal.pricePaid)}</div>
+               <div style="color:var(--text-secondary);font-size:0.8rem;margin-top:4px;">OVR ${result.awards.moneyballSteal.ovr} value steal for ${escapeHtml(result.awards.moneyballSteal.teamName)}</div>`
             : '<div>—</div>'
         }
       </div>
       <div class="award-card">
-        <div class="award-kicker">🧬 Best Squad Synergy</div>
+        <div class="award-kicker">🧬 Best Balanced Team</div>
         ${
           result.awards.bestSynergy
-            ? `<div style="font-weight:800;font-size:1.1rem;">${escapeHtml(result.awards.bestSynergy.name)}</div>
-               <div style="color:var(--text-secondary);font-size:0.82rem;margin-top:4px;">Balanced role &amp; trait matrix</div>`
+            ? `<div style="font-weight:800;font-size:1.05rem;">${escapeHtml(result.awards.bestSynergy.name)}</div>
+               <div style="color:var(--text-secondary);font-size:0.8rem;margin-top:4px;">Strongest Attack, Tank &amp; Support mix</div>`
             : '<div>—</div>'
         }
-      </div>
-    </div>
-
-    <div class="lobby-card" style="margin-bottom:18px;">
-      <div class="section-title">
-        <span>Win Rate in All Role Categories (${escapeHtml(st.rules.categoryName || 'Pokémon')})</span>
-        <span class="badge-muted">Sold Characters Only</span>
-      </div>
-      <div class="cat-winrate-grid">
-        ${roleCategories
-          .map(
-            (rc) => `
-          <div class="cat-winrate-card">
-            <div class="cat-winrate-head">
-              <span>${escapeHtml(rc.role)}</span>
-              <span class="badge-muted" style="${rc.winner ? `background:#DCFCE7;color:#15803D;` : ''}">
-                ${rc.winner ? `${escapeHtml(rc.winner.short)} (${rc.winnerProb}%)` : 'No Buys'}
-              </span>
-            </div>
-            <div class="squad-mini-list">
-              ${rc.teams
-                .map(
-                  (t) => `
-                <div style="display:flex;justify-content:space-between;font-size:0.74rem;">
-                  <span style="color:${t.winProb > 0 ? 'var(--text-main)' : 'var(--text-muted)'};font-weight:${t.winProb === rc.winnerProb && t.winProb > 0 ? '700' : '500'};">
-                    ${escapeHtml(t.team.short)} (${t.count})
-                  </span>
-                  <strong style="font-family:var(--font-mono);color:${t.winProb > 0 ? 'var(--primary)' : 'var(--text-muted)'}">${t.winProb}%</strong>
-                </div>
-              `
-                )
-                .join('')}
-            </div>
-          </div>
-        `
-          )
-          .join('')}
       </div>
     </div>
 
     <div class="finale-grid">
       <div class="lobby-card">
-        <div class="section-title"><span>Final Overall Win Rates (Sold Characters Only)</span></div>
-        <div class="squad-mini-list">
-          ${winRates
+        <div class="section-title">
+          <span>Best Team by Role</span>
+          <span class="badge-muted">Role Leaders</span>
+        </div>
+        <div class="cat-winrate-grid" style="grid-template-columns:1fr;">
+          ${roleCategories
             .map(
-              (w) => `
-            <div class="odds-row ${w.rank === 1 && w.winProb > 0 ? 'is-fav' : ''}">
-              <div class="odds-row-head">
-                <div style="display:flex;align-items:center;gap:8px;">
-                  <div class="team-badge" style="width:24px;height:24px;font-size:0.62rem;background:${w.team.color}">#${w.rank}</div>
-                  ${renderTeamBadgeHtml(w.team, st.rules.categoryId || 'pokemon', 30)}
-                  <div>
-                    <div style="font-weight:700;font-size:0.86rem;">${escapeHtml(w.team.name)} ${w.team.id === appState.myTeamId ? '(You)' : ''}</div>
-                    <div style="font-size:0.71rem;color:var(--text-muted);">${w.count} sold · Power ${w.analysis.powerScore} · Avg OVR ${w.analysis.avgOvr || '--'}</div>
-                  </div>
-                </div>
-                <strong style="font-family:var(--font-mono);font-size:1rem;color:${w.winProb > 0 && w.rank === 1 ? 'var(--primary)' : 'var(--text-main)'}">${w.winProb}%</strong>
-              </div>
-              <div class="odds-bar-track">
-                <div class="odds-bar-fill" style="width:${w.winProb}%;background:${w.team.color}"></div>
+              (rc) => `
+            <div class="cat-winrate-card">
+              <div class="cat-winrate-head">
+                <span>${escapeHtml(rc.role)}</span>
+                <span class="badge-muted" style="${rc.winner ? `background:#DCFCE7;color:#15803D;` : ''}">
+                  ${rc.winner ? `${escapeHtml(rc.winner.name)} (${rc.winnerProb}%)` : 'No Buys'}
+                </span>
               </div>
             </div>
           `
@@ -2571,7 +2691,7 @@ function renderFinale() {
       </div>
 
       <div class="lobby-card">
-        <div class="section-title"><span>Championship Playoffs</span></div>
+        <div class="section-title"><span>Playoff Simulation Matches</span></div>
         ${
           result.matches.length > 0
             ? result.matches
@@ -2580,7 +2700,7 @@ function renderFinale() {
                 <div class="match-card">
                   <div class="match-head">
                     <span>${escapeHtml(m.stage)}</span>
-                    <span>Winner: ${escapeHtml(m.winner.short)} (${winMap.get(m.winner.id)?.winProb ?? 0}% Win Rate)</span>
+                    <span>Winner: ${escapeHtml(m.winner.short)} (${winMap.get(m.winner.id)?.winProb ?? 0}% odds)</span>
                   </div>
                   <div class="match-teams">
                     <span style="color:${m.winner.id === m.teamA.id ? '#15803D' : 'var(--text-secondary)'}">${escapeHtml(m.teamA.name)} (${m.scoreA})</span>
@@ -2603,7 +2723,7 @@ function renderFinale() {
       seasonList.length > 0
         ? `<div class="lobby-card" style="margin-top:18px;">
             <div class="section-title">
-              <span>All Universes Completed — Overall Category Winners</span>
+              <span>Past Seasons — Category Winners</span>
               <button id="btn-reset-season" class="btn-secondary" style="padding:5px 10px;font-size:0.74rem;" type="button">Reset History</button>
             </div>
             <div class="cat-winrate-grid">
@@ -2735,58 +2855,100 @@ function buildPoolCatalog() {
   if (st && appState.view === 'AUCTION') {
     const catId = st.rules.categoryId || 'pokemon';
     const cat = getCategoryConfig(catId);
+    const maxOvr = Math.max(...cat.pool.map((p) => p.ovr || 90), 85);
     const items = [];
+    const upcomingItems = [];
     const seen = new Set();
 
     if (st.currentLot) {
       seen.add(st.currentLot.pokemon.dex);
-      items.push({ mon: st.currentLot.pokemon, status: 'live', label: 'Live Now', basePrice: st.currentLot.basePrice });
+      items.push({
+        mon: st.currentLot.pokemon,
+        status: 'live',
+        label: 'Live Now',
+        basePrice: st.currentLot.basePrice,
+        powerRate: computeCharacterPowerRate(st.currentLot.pokemon, maxOvr),
+      });
     }
-    for (const q of st.queue) {
+    st.queue.forEach((q, idx) => {
+      const rate = computeCharacterPowerRate(q.pokemon, maxOvr);
+      upcomingItems.push({
+        mon: q.pokemon,
+        status: 'upcoming',
+        queuePos: idx + 1,
+        label: `Up Next #${idx + 1} · ${q.isAccelerated ? 'Accelerated' : q.potName} · ${formatMoney(q.basePrice)}`,
+        basePrice: q.basePrice,
+        powerRate: rate,
+      });
       if (!seen.has(q.pokemon.dex)) {
         seen.add(q.pokemon.dex);
-        items.push({ mon: q.pokemon, status: 'avail', label: `Available · ${formatMoney(q.basePrice)}`, basePrice: q.basePrice });
+        items.push({
+          mon: q.pokemon,
+          status: 'avail',
+          label: `Upcoming #${idx + 1} · ${formatMoney(q.basePrice)}`,
+          basePrice: q.basePrice,
+          powerRate: rate,
+        });
       }
-    }
+    });
     for (const u of st.unsoldPool || []) {
+      const rate = computeCharacterPowerRate(u.pokemon, maxOvr);
       if (!seen.has(u.pokemon.dex)) {
         seen.add(u.pokemon.dex);
-        items.push({ mon: u.pokemon, status: 'unsold', label: 'Unsold (Returning)', basePrice: u.basePrice });
+        items.push({ mon: u.pokemon, status: 'unsold', label: 'Unsold (Returning)', basePrice: u.basePrice, powerRate: rate });
       }
     }
     for (const t of st.teams) {
       for (const m of t.squad) {
         if (!seen.has(m.dex)) {
           seen.add(m.dex);
-          items.push({ mon: m, status: 'sold', label: `${t.short} · ${formatMoney(m.pricePaid)}`, basePrice: m.basePrice });
+          items.push({
+            mon: m,
+            status: 'sold',
+            label: `${t.short} · ${formatMoney(m.pricePaid)}`,
+            basePrice: m.basePrice,
+            powerRate: computeCharacterPowerRate(m, maxOvr),
+          });
         }
       }
     }
     for (const p of cat.pool) {
       if (!seen.has(p.dex)) {
         seen.add(p.dex);
-        items.push({ mon: p, status: 'avail', label: `Reserve Pool · ${formatMoney(p.basePrice)}`, basePrice: p.basePrice });
+        items.push({
+          mon: p,
+          status: 'avail',
+          label: `Reserve Pool · ${formatMoney(p.basePrice)}`,
+          basePrice: p.basePrice,
+          powerRate: computeCharacterPowerRate(p, maxOvr),
+        });
       }
     }
-    return { cat, items, inAuction: true };
+    return { cat, items, upcomingItems, maxOvr, inAuction: true };
   }
 
   const activeCatId = appState.playMode === 'join' ? (appState.lobby.joinCategoryId || appState.lobby.categoryId) : appState.lobby.categoryId;
   const cat = getCategoryConfig(activeCatId);
+  const maxOvr = Math.max(...cat.pool.map((p) => p.ovr || 90), 85);
   const items = cat.pool.map((p) => ({
     mon: p,
     status: 'avail',
     label: `Base ${formatMoney(p.basePrice)}`,
     basePrice: p.basePrice,
+    powerRate: computeCharacterPowerRate(p, maxOvr),
   }));
-  return { cat, items, inAuction: false };
+  return { cat, items, upcomingItems: [], maxOvr, inAuction: false };
 }
 
 function renderPoolModalBody() {
-  const { cat, items, inAuction } = buildPoolCatalog();
+  const { cat, items, upcomingItems, inAuction } = buildPoolCatalog();
   const q = appState.poolSearch.trim().toLowerCase();
-  const filtered = items.filter((entry) => {
-    if (appState.poolFilter !== 'all' && entry.status !== appState.poolFilter) return false;
+  const isRatesMode = appState.poolFilter === 'rates';
+  const isUpcomingMode = appState.poolFilter === 'upcoming' && inAuction;
+
+  const sourceList = isUpcomingMode ? upcomingItems : items;
+  let filtered = sourceList.filter((entry) => {
+    if (!isRatesMode && !isUpcomingMode && appState.poolFilter !== 'all' && entry.status !== appState.poolFilter) return false;
     if (q) {
       const hay = `${entry.mon.name} ${entry.mon.role} ${entry.mon.types.join(' ')} ${entry.mon.region}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -2794,36 +2956,60 @@ function renderPoolModalBody() {
     return true;
   });
 
-  el.poolModalTitle.textContent = `${cat.icon} ${cat.name} — All Characters (${filtered.length})`;
+  if (isRatesMode) {
+    filtered = [...filtered].sort((a, b) => b.powerRate - a.powerRate || (b.mon.ovr || 0) - (a.mon.ovr || 0));
+  }
+
+  el.poolModalTitle.textContent = isRatesMode
+    ? `${cat.icon} ${cat.name} — Character Power Rates (${filtered.length})`
+    : isUpcomingMode
+      ? `${cat.icon} Upcoming Auction Queue (${filtered.length} Waiting)`
+      : `${cat.icon} ${cat.name} — All Characters (${filtered.length})`;
+
   el.poolModalBody.innerHTML = `
     <div class="pool-toolbar">
       <input id="inp-pool-search" class="input-text" placeholder="Search name, role, trait, region..." value="${escapeHtml(appState.poolSearch)}" />
       <div class="pool-filters">
         <button class="pool-filter-btn ${appState.poolFilter === 'all' ? 'active' : ''}" data-pfilter="all" type="button">All (${items.length})</button>
+        <button class="pool-filter-btn ${appState.poolFilter === 'rates' ? 'active' : ''}" data-pfilter="rates" type="button">⚡ Power Rates</button>
+        ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'upcoming' ? 'active' : ''}" data-pfilter="upcoming" type="button">⏳ Upcoming (${upcomingItems.length})</button>` : ''}
         <button class="pool-filter-btn ${appState.poolFilter === 'avail' ? 'active' : ''}" data-pfilter="avail" type="button">Available</button>
         ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'sold' ? 'active' : ''}" data-pfilter="sold" type="button">Sold</button>` : ''}
         ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'unsold' ? 'active' : ''}" data-pfilter="unsold" type="button">Unsold</button>` : ''}
       </div>
     </div>
     <div class="pool-grid">
-      ${filtered
-        .map(
-          (entry) => `
+      ${
+        filtered.length > 0
+          ? filtered
+              .map((entry) => {
+                const barColor = entry.powerRate >= 85 ? '#16A34A' : entry.powerRate >= 65 ? '#2563EB' : '#D97706';
+                return `
         <button type="button" class="pool-card" data-pool-dex="${entry.mon.dex}">
           <img
             class="pool-thumb"
             ${buildImgAttrs(entry.mon, cat.id)}
             alt="${escapeHtml(entry.mon.name)}"
           />
-          <div style="min-width:0;">
-            <div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(entry.mon.name)} ${entry.mon.isLegendary ? '★' : ''}</div>
+          <div style="min-width:0;width:100%;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+              <span style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(entry.mon.name)} ${entry.mon.isLegendary ? '★' : ''}</span>
+              <strong style="font-family:var(--font-mono);font-size:0.74rem;color:${barColor};flex-shrink:0;">${entry.powerRate}%</strong>
+            </div>
             <div style="font-size:0.71rem;color:var(--text-muted);">${escapeHtml(entry.mon.role)} · OVR ${entry.mon.ovr}</div>
+            ${
+              isRatesMode
+                ? `<div class="rate-bar-track"><div class="rate-bar-fill" style="width:${entry.powerRate}%;background:${barColor};"></div></div>`
+                : ''
+            }
             <span class="status-tag ${entry.status}">${escapeHtml(entry.label)}</span>
           </div>
         </button>
-      `
-        )
-        .join('')}
+      `;
+              })
+              .join('')
+          : `<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--text-muted);font-size:0.85rem;">No characters match this filter yet.</div>`
+      }
     </div>
   `;
 
@@ -2848,14 +3034,14 @@ function renderPoolModalBody() {
 
   el.poolModalBody.querySelectorAll('[data-pool-dex]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const target = items.find((it) => it.mon.dex === Number(btn.dataset.poolDex));
-      if (target) openDetailsModal(target.mon, cat.id, { statusLabel: target.label });
+      const target = sourceList.find((it) => it.mon.dex === Number(btn.dataset.poolDex));
+      if (target) openDetailsModal(target.mon, cat.id, { statusLabel: `${target.label} · Power Rate ${target.powerRate}%` });
     });
   });
 }
 
-function openPoolModal() {
-  appState.poolFilter = 'all';
+function openPoolModal(initialFilter = 'all') {
+  appState.poolFilter = typeof initialFilter === 'string' ? initialFilter : 'all';
   appState.poolSearch = '';
   renderPoolModalBody();
   el.poolModal.classList.remove('hidden');
@@ -2901,7 +3087,8 @@ el.btnSound.addEventListener('click', () => {
   el.soundLabel.textContent = muted ? 'Muted' : 'Sound';
 });
 
-el.btnPool.addEventListener('click', openPoolModal);
+el.btnPool.addEventListener('click', () => openPoolModal('all'));
+el.btnPowerRates?.addEventListener('click', () => openPoolModal('rates'));
 el.btnClosePool.addEventListener('click', () => el.poolModal.classList.add('hidden'));
 el.poolModal.addEventListener('click', (e) => {
   if (e.target === el.poolModal) el.poolModal.classList.add('hidden');
