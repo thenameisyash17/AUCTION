@@ -186,7 +186,7 @@ export function buildAuctionQueue(formatOrId, retainedDexSet = new Set(), catego
       });
     }
   }
-  return queue;
+  return shuffle(queue);
 }
 
 const EXTRA_FRANCHISE_COLORS = [

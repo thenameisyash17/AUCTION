@@ -483,3 +483,26 @@ export const PANINDIA_DATA = {
     item(5048, '777 Charlie', ['Kannada', 'Drama'], 'Mass Drama', 'Kannada', 'p6', 0.75, [105, 135, 135, 125, 145, 125], 'Kiranraj K · Rakshit', '₹105 Cr+'),
   ],
 };
+
+// Ensure every character within each universe has well-differentiated OVRs across 66-99 instead of clamping ties at 99 or 73
+function calibrateCategoryOvrs(categoryData) {
+  if (!categoryData?.pool?.length) return;
+  const scored = [...categoryData.pool].map((p) => ({
+    item: p,
+    raw: p.bst + (p.isLegendary ? 42 : 0) + (p.basePrice || 0) * 8,
+  }));
+  scored.sort((a, b) => b.raw - a.raw || a.item.dex - b.item.dex);
+  const maxRaw = scored[0].raw;
+  const minRaw = scored[scored.length - 1].raw;
+  const span = Math.max(1, maxRaw - minRaw);
+
+  let prevOvr = 100;
+  scored.forEach((entry, idx) => {
+    const normalized = 99 - Math.round(((maxRaw - entry.raw) / span) * 37);
+    const candidate = idx === 0 ? 99 : Math.min(normalized, prevOvr > 63 ? prevOvr - 1 : 62);
+    entry.item.ovr = Math.max(62, Math.min(99, candidate));
+    prevOvr = entry.item.ovr;
+  });
+}
+
+[MARVEL_DATA, DC_DATA, BEN10_DATA, PANINDIA_DATA, TFI_DATA].forEach(calibrateCategoryOvrs);

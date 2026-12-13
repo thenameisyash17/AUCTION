@@ -142,9 +142,22 @@ function renderYashAnalyticsDrawer() {
     drawer = document.createElement('aside');
     drawer.id = 'yash-analytics-drawer';
     drawer.className = 'yash-analytics-drawer';
+    drawer.innerHTML = `
+      <div class="yash-drawer-head">
+        <div class="yash-drawer-title">📊 Live Win Tracker</div>
+        <button id="btn-close-yash-drawer" class="btn-close" style="width:26px;height:26px;font-size:0.8rem;" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="yash-drawer-live"></div>
+      <div id="yash-drawer-powers" class="yash-section"></div>
+    `;
     document.body.appendChild(drawer);
+    document.getElementById('btn-close-yash-drawer')?.addEventListener('click', () => {
+      appState.adminDrawerOpen = false;
+      renderYashAnalyticsDrawer();
+    });
   }
 
+  const prevDrawerScroll = drawer.scrollTop;
   const lot = st.currentLot;
   const catId = st.rules.categoryId || 'pokemon';
   const cat = getCategoryConfig(catId);
@@ -193,22 +206,23 @@ function renderYashAnalyticsDrawer() {
     return `<span class="yash-delta-pill zero">0%</span>`;
   };
 
-  drawer.innerHTML = `
-    <div class="yash-drawer-head">
-      <div class="yash-drawer-title">📊 Live Win Tracker</div>
-      <button id="btn-close-yash-drawer" class="btn-close" style="width:26px;height:26px;font-size:0.8rem;" type="button" aria-label="Close">✕</button>
-    </div>
+  const totalSignedCount = st.teams.reduce((sum, t) => sum + t.squad.length, 0);
+  const powersKey = `${catId}:${totalSignedCount}`;
+  const liveContainer = document.getElementById('yash-drawer-live');
+  const powersContainer = document.getElementById('yash-drawer-powers');
 
+  if (liveContainer) {
+    liveContainer.innerHTML = `
     ${
       lot
         ? `<div class="yash-section">
             <div class="yash-section-label">
-              <span>${escapeHtml(lot.pokemon.name)} · ⚡ ${lotPowerRate}% Power</span>
+              <span>${escapeHtml(lot.pokemon.name)} · ⚡ ${lotPowerRate}% Power (OVR ${lot.pokemon.ovr})</span>
               <span>${formatMoney(lot.currentBid > 0 ? lot.currentBid : lot.basePrice)}</span>
             </div>
             <div class="yash-impact-row" style="background:#EEF2FF;padding:5px 7px;border-radius:7px;margin-bottom:5px;font-weight:700;">
               <span>💎 Best Buy Price</span>
-              <span style="font-family:var(--font-mono);color:#1D4ED8;">${formatMoney(bestBuyPrice)} <span style="font-weight:500;color:var(--text-muted);font-size:0.68rem;">(Max ${formatMoney(myVal)} · Rival ~${formatMoney(rivalMaxVal)})</span></span>
+              <span style="font-family:var(--font-mono);color:#1D4ED8;">${formatMoney(bestBuyPrice)} <span style="font-weight:500;color:var(--text-muted);font-size:0.68rem;">(Target ${formatMoney(myVal)} · Rival ~${formatMoney(rivalMaxVal)})</span></span>
             </div>
             ${
               myImpact
@@ -294,13 +308,18 @@ function renderYashAnalyticsDrawer() {
           </div>`
         : ''
     }
+  `;
+  }
 
-    <div class="yash-section">
+  if (powersContainer && powersContainer.dataset.powersKey !== powersKey) {
+    const prevListScroll = document.getElementById('yash-power-list')?.scrollTop || 0;
+    powersContainer.dataset.powersKey = powersKey;
+    powersContainer.innerHTML = `
       <div class="yash-section-label">
         <span>All Character Power Rates</span>
         <span>${rankedPool.length} Total</span>
       </div>
-      <div style="max-height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding-right:2px;">
+      <div id="yash-power-list" style="max-height:210px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:4px;padding-right:2px;">
         ${rankedPool
           .map((p) => {
             const pCol = p.powerRate >= 85 ? '#15803D' : p.powerRate >= 65 ? '#1D4ED8' : '#B45309';
@@ -316,13 +335,12 @@ function renderYashAnalyticsDrawer() {
           })
           .join('')}
       </div>
-    </div>
-  `;
+    `;
+    const newList = document.getElementById('yash-power-list');
+    if (newList) newList.scrollTop = prevListScroll;
+  }
 
-  document.getElementById('btn-close-yash-drawer')?.addEventListener('click', () => {
-    appState.adminDrawerOpen = false;
-    renderYashAnalyticsDrawer();
-  });
+  drawer.scrollTop = prevDrawerScroll;
 }
 
 function spawnFloatingReaction(emoji, senderName = '', teamColor = '#2563EB') {
