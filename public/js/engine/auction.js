@@ -39,20 +39,18 @@ export const MODE_PRESETS = {
   mega: {
     id: 'mega',
     name: 'Mega Auction',
-    subtitle: 'Fresh slate · 1 RTM Card per franchise',
+    subtitle: 'Fresh slate · Balanced 11s bidding',
     timerInitial: 11,
     timerReset: 6,
     retentions: 0,
-    rtmCards: 1,
   },
   mini: {
     id: 'mini',
     name: 'Mini Auction',
-    subtitle: '2 retained stars + tighter purse · 1 RTM Card',
+    subtitle: '2 retained stars + tighter purse',
     timerInitial: 10,
     timerReset: 6,
     retentions: 2,
-    rtmCards: 1,
   },
   blitz: {
     id: 'blitz',
@@ -61,7 +59,6 @@ export const MODE_PRESETS = {
     timerInitial: 7,
     timerReset: 4,
     retentions: 0,
-    rtmCards: 0,
   },
 };
 
@@ -99,9 +96,7 @@ export function getRequiredNextBid(lot) {
 
 export function getMaxAllowedBid(team, rules) {
   if (!team || team.squad.length >= rules.maxSquad) return 0;
-  const slotsNeededAfterThis = Math.max(0, rules.minSquad - (team.squad.length + 1));
-  const reserved = slotsNeededAfterThis * MIN_BASE_PRICE;
-  return Math.max(0, roundCr(team.purse - reserved));
+  return Math.max(0, roundCr(team.purse));
 }
 
 export function canTeamBidOnLot(team, lot, rules, amount) {
@@ -115,23 +110,9 @@ export function canTeamBidOnLot(team, lot, rules, amount) {
   if (amount < minRequired) return { ok: false, reason: `Minimum bid is ${formatMoney(minRequired)}` };
   const maxBid = getMaxAllowedBid(team, rules);
   if (amount > maxBid) {
-    return { ok: false, reason: `Max bid is ${formatMoney(maxBid)} (₹50 L/slot reserved)` };
+    return { ok: false, reason: `Insufficient purse (${formatMoney(maxBid)})` };
   }
   return { ok: true };
-}
-
-export function findEligibleRtmTeam(state, lot, winningTeamId) {
-  if (!lot || !winningTeamId) return null;
-  for (const team of state.teams) {
-    if (team.id === winningTeamId) continue;
-    if ((team.rtmCards || 0) <= 0) continue;
-    if (!team.homeRegions?.includes(lot.pokemon.region)) continue;
-    if (team.squad.length >= state.rules.maxSquad) continue;
-    if (lot.pokemon.isLegendary && team.legendaryCount >= state.rules.maxLegendaries) continue;
-    if (getMaxAllowedBid(team, state.rules) < lot.currentBid) continue;
-    return team;
-  }
-  return null;
 }
 
 export function getPoolScarcity(state) {
@@ -218,7 +199,7 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
   const isDuel = isDuelCategory(categoryId);
   const format = resolveAuctionFormat(formatId, isDuel, squadSize);
   const baseMode = MODE_PRESETS[modeId] || MODE_PRESETS.mega;
-  const mode = isDuel ? { ...baseMode, retentions: 0, rtmCards: 0 } : baseMode;
+  const mode = isDuel ? { ...baseMode, retentions: 0 } : baseMode;
   const franchises = cat.franchises;
   const targetHumanId = humanFranchiseId && franchises.some((f) => f.id === humanFranchiseId) ? humanFranchiseId : franchises[0].id;
   const requestedCount = isDuel ? 2 : (Number(franchiseCount) || 0);
@@ -342,7 +323,6 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
       isHuman,
       purse,
       startingPurse: format.startingPurse,
-      rtmCards: mode.rtmCards || 0,
       squad,
       legendaryCount,
     };
@@ -357,7 +337,7 @@ export function createInitialAuctionState(config) {
   const isDuel = isDuelCategory(categoryId);
   const format = resolveAuctionFormat(config.formatId, isDuel, config.squadSize);
   const baseMode = MODE_PRESETS[config.modeId] || MODE_PRESETS.mega;
-  const mode = isDuel ? { ...baseMode, retentions: 0, rtmCards: 0 } : baseMode;
+  const mode = isDuel ? { ...baseMode, retentions: 0 } : baseMode;
   const { teams, retainedDexSet } = createTeams({ ...config, categoryId, franchiseCount: isDuel ? 2 : config.franchiseCount, squadSize: isDuel ? 3 : config.squadSize });
   const queue = buildAuctionQueue(format, retainedDexSet, categoryId);
 
@@ -371,8 +351,7 @@ export function createInitialAuctionState(config) {
         passedTeamIds: [],
         timeLeft: mode.timerInitial,
         maxTime: mode.timerInitial,
-        status: 'ACTIVE', // ACTIVE | RTM_OFFER | SOLD | UNSOLD
-        rtmTeamId: null,
+        status: 'ACTIVE', // ACTIVE | SOLD | UNSOLD
       }
     : null;
 

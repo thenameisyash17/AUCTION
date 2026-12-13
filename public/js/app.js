@@ -17,7 +17,6 @@ import {
   allTeamsMeetMinimum,
   canTeamBidOnLot,
   createInitialAuctionState,
-  findEligibleRtmTeam,
   formatMoney,
   getMaxAllowedBid,
   getNextBidIncrement,
@@ -25,7 +24,7 @@ import {
   getRequiredNextBid,
   roundCr,
 } from './engine/auction.js';
-import { computeAiValuation, getAiQuip, pickAiBidder, shouldAiUseRtm } from './engine/ai.js';
+import { computeAiValuation, getAiQuip, pickAiBidder } from './engine/ai.js';
 import { analyzeSquad, computeLiveWinProbabilities, computeRoleCategoryWinRates, getEffectiveness, simulateChampionship } from './engine/battleSim.js';
 import { createBattleState, executeBattleTurn, getDuelMoveMultiplier, pickAiBattleMove, selectLeadPokemon } from './engine/duel.js';
 import { soundEngine } from './engine/sound.js';
@@ -1369,7 +1368,7 @@ function startSoloLoop() {
     const st = appState.auction;
     if (!st || st.phase !== 'AUCTION' || !st.currentLot) return;
     const lot = st.currentLot;
-    if (lot.status !== 'ACTIVE' && lot.status !== 'RTM_OFFER') return;
+    if (lot.status !== 'ACTIVE') return;
 
     const now = Date.now();
     const elapsed = (now - appState.soloLastTick) / 1000;
@@ -1530,68 +1529,13 @@ function finalizeSoloSale(winner) {
   }, 450);
 }
 
-async function handleRtmDecision(decision) {
-  if (appState.isMultiplayer) {
-    try {
-      await mpClient.sendRtmDecision(decision);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-    return;
-  }
-
-  const st = appState.auction;
-  const lot = st?.currentLot;
-  if (!lot || lot.status !== 'RTM_OFFER') return;
-  const rtmTeam = st.teams.find((t) => t.id === lot.rtmTeamId);
-  const origWinner = st.teams.find((t) => t.id === lot.highestBidderId);
-
-  if (decision === 'use' && rtmTeam) {
-    rtmTeam.rtmCards = Math.max(0, (rtmTeam.rtmCards || 0) - 1);
-    pushLocalFeed('bid', `⚡ RTM USED! ${rtmTeam.name} matches ${formatMoney(lot.currentBid)} for ${lot.pokemon.name}!`);
-    finalizeSoloSale(rtmTeam);
-  } else {
-    pushLocalFeed('system', `${rtmTeam?.name || 'Franchise'} declined RTM on ${lot.pokemon.name}.`);
-    finalizeSoloSale(origWinner);
-  }
-}
-
 function resolveSoloLot() {
   const st = appState.auction;
   const lot = st?.currentLot;
-  if (!lot) return;
-
-  if (lot.status === 'RTM_OFFER') {
-    const origWinner = st.teams.find((t) => t.id === lot.highestBidderId);
-    finalizeSoloSale(origWinner);
-    return;
-  }
-
-  if (lot.status !== 'ACTIVE') return;
+  if (!lot || lot.status !== 'ACTIVE') return;
 
   if (lot.highestBidderId) {
     const winner = st.teams.find((t) => t.id === lot.highestBidderId);
-    const rtmTeam = findEligibleRtmTeam(st, lot, winner.id);
-
-    if (rtmTeam) {
-      if (rtmTeam.isHuman) {
-        lot.status = 'RTM_OFFER';
-        lot.rtmTeamId = rtmTeam.id;
-        lot.timeLeft = 6;
-        lot.maxTime = 6;
-        appState.soloLastTick = Date.now();
-        pushLocalFeed('system', `RTM ALERT! You can match ${formatMoney(lot.currentBid)} for ${lot.pokemon.name}!`);
-        renderAuctionFull();
-        return;
-      }
-      if (shouldAiUseRtm(rtmTeam, lot, st)) {
-        rtmTeam.rtmCards -= 1;
-        pushLocalFeed('bid', `⚡ RTM USED! ${rtmTeam.name} matches ${formatMoney(lot.currentBid)} to reclaim ${lot.pokemon.name}!`);
-        finalizeSoloSale(rtmTeam);
-        return;
-      }
-    }
-
     finalizeSoloSale(winner);
   } else {
     lot.status = 'UNSOLD';
@@ -1661,7 +1605,6 @@ function advanceSoloLot() {
     timeLeft: st.rules.timerInitial,
     maxTime: st.rules.timerInitial,
     status: 'ACTIVE',
-    rtmTeamId: null,
   };
   appState.soloLastTick = Date.now();
   appState.soloAiCooldown = Date.now() + 900;
@@ -1958,7 +1901,7 @@ function updateTimerUI() {
   const linEl = document.getElementById('timer-linear-fill');
   if (!secEl || !ringEl) return;
 
-  const isRunning = lot.status === 'ACTIVE' || lot.status === 'RTM_OFFER';
+  const isRunning = lot.status === 'ACTIVE';
   let effectiveTimeLeft = lot.timeLeft;
   if (appState.isMultiplayer && isRunning && appState.mpTimerAnchor?.lotId === lot.lotId && appState.mpTimerAnchor?.status === lot.status) {
     const elapsedSinceSync = (performance.now() - appState.mpTimerAnchor.atPerf) / 1000;
@@ -2006,8 +1949,9 @@ function renderAuctionFull() {
       const isLeading = lot?.highestBidderId === team.id;
       const isMine = team.id === appState.myTeamId;
       const isPassed = lot?.passedTeamIds?.includes(team.id);
-      const maxBid = getMaxAllowedBid(team, st.rules);
       const meetsMin = team.squad.length >= st.rules.minSquad;
+      const onBid = isLeading && lot?.status === 'ACTIVE' ? (lot.currentBid || 0) : 0;
+      const afterBidPurse = Math.max(0, roundCr(team.purse - onBid));
       const pursePct = Math.max(0, Math.min(100, Math.round((team.purse / team.startingPurse) * 100)));
       const purseClass = pursePct <= 20 ? 'critical' : pursePct <= 40 ? 'low' : '';
 
@@ -2019,7 +1963,6 @@ function renderAuctionFull() {
               <div style="min-width:0;">
                 <div class="team-name">
                   ${escapeHtml(team.name)} ${isMine ? '(You)' : ''}
-                  ${(team.rtmCards || 0) > 0 ? `<span class="rtm-badge">RTM:${team.rtmCards}</span>` : ''}
                 </div>
                 <div class="team-owner">${escapeHtml(team.ownerName)}</div>
               </div>
@@ -2029,7 +1972,7 @@ function renderAuctionFull() {
           <div class="purse-bar-track"><div class="purse-bar-fill ${purseClass}" style="width:${pursePct}%"></div></div>
           <div class="team-row-bottom">
             <span>Squad: <strong style="color:${meetsMin ? '#15803D' : '#0F172A'}">${team.squad.length}/${st.rules.maxSquad}</strong> · ${escapeHtml(capLabel)}: ${team.legendaryCount}/${st.rules.maxLegendaries}</span>
-            ${isLeading ? '<span class="tag-lead">LEADING</span>' : `<span>Max: ${formatMoney(maxBid)}</span>`}
+            ${onBid > 0 ? `<span class="tag-lead">On Bid -${formatMoney(onBid)} → ${formatMoney(afterBidPurse)}</span>` : `<span>On Bid: ₹0</span>`}
           </div>
         </div>
       `;
@@ -2082,28 +2025,7 @@ function renderAuctionFull() {
   const circumference = 2 * Math.PI * 54;
   const ratio = Math.max(0, Math.min(1, lot.timeLeft / Math.max(1, lot.maxTime)));
 
-  const rtmTeam = lot.status === 'RTM_OFFER' ? st.teams.find((t) => t.id === lot.rtmTeamId) : null;
-  const isMyRtm = rtmTeam && rtmTeam.id === appState.myTeamId;
-
-  const gavelOverlayHtml =
-    lot.status === 'RTM_OFFER' && isMyRtm
-      ? `<div class="gavel-overlay">
-          <div class="rtm-box">
-            <h3>⚡ RIGHT TO MATCH (RTM)</h3>
-            <p>
-              <strong>${escapeHtml(highestTeam?.name || '')}</strong> won <strong>${escapeHtml(mon.name)}</strong> at <strong>${formatMoney(lot.currentBid)}</strong>.<br/>
-              Use your RTM Card (${mon.region} home region) to sign ${escapeHtml(mon.name)} at ${formatMoney(lot.currentBid)}?
-            </p>
-            <div class="rtm-actions">
-              <button id="btn-rtm-use" class="btn-primary" type="button">Use RTM (${formatMoney(lot.currentBid)})</button>
-              <button id="btn-rtm-decline" class="btn-pass" type="button">Decline</button>
-            </div>
-          </div>
-        </div>`
-      : '';
-
   el.spotlightStage.innerHTML = `
-    ${gavelOverlayHtml}
     <div class="mon-spotlight-card">
       <div class="mon-card-top">
         <div>
@@ -2231,8 +2153,6 @@ function renderAuctionFull() {
     </div>
   `;
 
-  document.getElementById('btn-rtm-use')?.addEventListener('click', () => handleRtmDecision('use'));
-  document.getElementById('btn-rtm-decline')?.addEventListener('click', () => handleRtmDecision('decline'));
   document.getElementById('btn-mon-details')?.addEventListener('click', () => {
     openDetailsModal(mon, st.rules.categoryId || 'pokemon', {
       statusLabel: lot.currentBid > 0 ? `Current Bid: ${formatMoney(lot.currentBid)}` : `Base Price: ${formatMoney(lot.basePrice)}`,
@@ -2293,7 +2213,10 @@ function renderAuctionFull() {
   const canJump50L = lot.status === 'ACTIVE' && canTeamBidOnLot(myTeam, lot, st.rules, jump50L);
   const canJump1Cr = lot.status === 'ACTIVE' && canTeamBidOnLot(myTeam, lot, st.rules, jump1Cr);
   const myPassed = lot.passedTeamIds?.includes(myTeam?.id);
-  const myMaxBid = getMaxAllowedBid(myTeam, st.rules);
+  const myPurse = myTeam?.purse || 0;
+  const myOnBid = lot.status === 'ACTIVE' && lot.highestBidderId === myTeam?.id ? (lot.currentBid || 0) : 0;
+  const afterWinPurse = Math.max(0, roundCr(myPurse - myOnBid));
+  const afterNextPurse = Math.max(0, roundCr(myPurse - nextBid));
 
   el.bidControls.innerHTML = `
     <div class="bid-controls-main">
@@ -2316,9 +2239,12 @@ function renderAuctionFull() {
     </div>
     <div class="bid-controls-foot">
       <span>
-        Purse: <strong style="color:var(--primary)">${formatMoney(myTeam?.purse || 0)}</strong> ·
-        Max Bid: <strong style="color:var(--blue)">${formatMoney(myMaxBid)}</strong> ·
-        RTM: <strong>${myTeam?.rtmCards || 0}</strong>
+        Your Purse: <strong style="color:var(--primary)">${formatMoney(myPurse)}</strong> ·
+        ${
+          myOnBid > 0
+            ? `Active Bid: <strong style="color:var(--amber)">-${formatMoney(myOnBid)}</strong> · After Win: <strong style="color:var(--blue)">${formatMoney(afterWinPurse)}</strong>`
+            : `Active Bid: <strong>₹0</strong>${canMain.ok ? ` · If Bid: <strong style="color:var(--blue)">${formatMoney(afterNextPurse)}</strong> left` : ''}`
+        }
         ${!canMain.ok && lot.status === 'ACTIVE' ? ` · <span style="color:var(--red)">${escapeHtml(canMain.reason)}</span>` : ''}
       </span>
     </div>
@@ -2884,7 +2810,6 @@ function openDetailsModal(mon, categoryId = 'pokemon', opts = {}) {
     [getFullStatLabel(sLabels[4], cat.id), mon.stats.spd, '#A78BFA'],
     [getFullStatLabel(sLabels[5], cat.id), mon.stats.spe, '#F472B6'],
   ];
-  const rtmHome = cat.franchises.find((f) => f.homeRegions?.includes(mon.region));
 
   el.detailsModalTitle.textContent = `${mon.name} — Complete Details`;
   el.detailsModalBody.innerHTML = `
@@ -2911,7 +2836,6 @@ function openDetailsModal(mon, categoryId = 'pokemon', opts = {}) {
           <strong>OVR ${mon.ovr}</strong> (Total ${mon.bst}) · Base: <strong>${formatMoney(mon.basePrice)}</strong>
           ${opts.statusLabel ? ` · <span style="color:var(--blue);font-weight:700;">${escapeHtml(opts.statusLabel)}</span>` : ''}
         </div>
-        ${rtmHome ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Home Franchise (RTM Eligible): <strong>${escapeHtml(rtmHome.name)}</strong></div>` : ''}
       </div>
     </div>
 

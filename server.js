@@ -10,11 +10,10 @@ import {
   allTeamsFull,
   canTeamBidOnLot,
   createInitialAuctionState,
-  findEligibleRtmTeam,
   formatMoney,
   roundCr,
 } from './public/js/engine/auction.js';
-import { getAiQuip, pickAiBidder, shouldAiUseRtm } from './public/js/engine/ai.js';
+import { getAiQuip, pickAiBidder } from './public/js/engine/ai.js';
 import { getCategoryConfig, isDuelCategory, pickRandomPowerfulEmblem } from './public/js/data/categories.js';
 import { createBattleState, executeBattleTurn, pickAiBattleMove, selectLeadPokemon } from './public/js/engine/duel.js';
 
@@ -343,38 +342,10 @@ function finalizeSale(room, winner) {
 function resolveCurrentLot(room) {
   const st = room.auction;
   const lot = st?.currentLot;
-  if (!lot) return;
-
-  if (lot.status === 'RTM_OFFER') {
-    const originalWinner = st.teams.find((t) => t.id === lot.highestBidderId);
-    finalizeSale(room, originalWinner);
-    return;
-  }
-
-  if (lot.status !== 'ACTIVE') return;
+  if (!lot || lot.status !== 'ACTIVE') return;
 
   if (lot.highestBidderId) {
     const winner = st.teams.find((t) => t.id === lot.highestBidderId);
-    const rtmTeam = findEligibleRtmTeam(st, lot, winner.id);
-
-    if (rtmTeam) {
-      if (rtmTeam.isHuman) {
-        lot.status = 'RTM_OFFER';
-        lot.rtmTeamId = rtmTeam.id;
-        lot.timeLeft = 6;
-        lot.maxTime = 6;
-        pushFeed(st, 'system', `RTM ALERT! ${rtmTeam.name} can match ${formatMoney(lot.currentBid)} for ${lot.pokemon.name}!`);
-        broadcastRoom(room);
-        return;
-      }
-      if (shouldAiUseRtm(rtmTeam, lot, st)) {
-        rtmTeam.rtmCards -= 1;
-        pushFeed(st, 'bid', `⚡ RTM USED! ${rtmTeam.name} matches ${formatMoney(lot.currentBid)} to reclaim ${lot.pokemon.name}!`);
-        finalizeSale(room, rtmTeam);
-        return;
-      }
-    }
-
     finalizeSale(room, winner);
   } else {
     lot.status = 'UNSOLD';
@@ -437,7 +408,7 @@ setInterval(() => {
   for (const room of rooms.values()) {
     if (room.status !== 'AUCTION' || !room.auction?.currentLot) continue;
     const lot = room.auction.currentLot;
-    if (lot.status !== 'ACTIVE' && lot.status !== 'RTM_OFFER') continue;
+    if (lot.status !== 'ACTIVE') continue;
 
     // AI bidding evaluation (only during ACTIVE)
     if (lot.status === 'ACTIVE' && now >= (room.aiCooldownUntil || 0)) {
@@ -696,27 +667,6 @@ const server = http.createServer(async (req, res) => {
           if (!team) return sendJson(res, 403, { error: 'Player team not found' });
           const result = placeRoomBid(room, team.id, Number(body.amount));
           if (!result.ok) return sendJson(res, 400, { error: result.reason });
-          return sendJson(res, 200, { ok: true });
-        }
-
-        if (req.method === 'POST' && sub === '/rtm') {
-          if (room.status !== 'AUCTION' || room.auction?.currentLot?.status !== 'RTM_OFFER') {
-            return sendJson(res, 400, { error: 'No active RTM offer' });
-          }
-          const lot = room.auction.currentLot;
-          const rtmTeam = room.auction.teams.find((t) => t.playerId === body.playerId);
-          if (!rtmTeam || rtmTeam.id !== lot.rtmTeamId) {
-            return sendJson(res, 403, { error: 'Not authorized for this RTM' });
-          }
-          if (body.decision === 'use') {
-            rtmTeam.rtmCards = Math.max(0, (rtmTeam.rtmCards || 0) - 1);
-            pushFeed(room.auction, 'bid', `⚡ RTM USED! ${rtmTeam.name} matches ${formatMoney(lot.currentBid)} for ${lot.pokemon.name}!`);
-            finalizeSale(room, rtmTeam);
-          } else {
-            const origWinner = room.auction.teams.find((t) => t.id === lot.highestBidderId);
-            pushFeed(room.auction, 'system', `${rtmTeam.name} declined RTM on ${lot.pokemon.name}.`);
-            finalizeSale(room, origWinner);
-          }
           return sendJson(res, 200, { ok: true });
         }
 

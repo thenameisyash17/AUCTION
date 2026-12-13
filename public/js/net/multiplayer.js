@@ -132,10 +132,6 @@ export class MultiplayerClient {
     return this._post('/pass', { playerId: this.playerId });
   }
 
-  async sendRtmDecision(decision) {
-    return this._post('/rtm', { playerId: this.playerId, decision });
-  }
-
   async sendChat(text) {
     return this._post('/chat', { playerId: this.playerId, text });
   }

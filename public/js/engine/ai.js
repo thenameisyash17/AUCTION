@@ -116,15 +116,6 @@ export function pickAiBidder(state) {
   };
 }
 
-export function shouldAiUseRtm(team, lot, state) {
-  if (!team || team.isHuman || (team.rtmCards || 0) <= 0) return false;
-  const val = computeAiValuation(team, lot, state);
-  const mon = lot.pokemon;
-  const existingRoles = new Set(team.squad.map((m) => m.role));
-  const highPriority = mon.ovr >= 85 || !existingRoles.has(mon.role) || mon.isLegendary;
-  return highPriority && lot.currentBid <= val * 1.12;
-}
-
 export function getAiQuip(eventType, team, lot) {
   const monName = lot.pokemon.name;
   const price = formatMoney(lot.currentBid);
