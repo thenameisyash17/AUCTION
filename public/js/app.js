@@ -55,6 +55,8 @@ const appState = {
     franchiseEmblems: {},
     formatId: 'quick',
     squadSize: 0,
+    customTeamsMode: false,
+    customSquadMode: false,
     modeId: 'mega',
     franchiseCount: 6,
     includeAi: true,
@@ -569,18 +571,26 @@ function renderLobby() {
                   </div>
                 </div>`
               : `<div class="field-group">
-                  <label for="sel-teams">Members / Franchises</label>
+                  <label for="sel-teams">Members / Players (Slots)</label>
                   ${
                     cat.maxPlayersStrict === 2
                       ? `<select id="sel-teams" class="select-input" disabled>
                           <option value="2" selected>2 Players Only (1v1 Battle)</option>
                         </select>`
-                      : `<select id="sel-teams" class="select-input">
-                          ${appState.playMode === 'create' ? `<option value="0" ${l.franchiseCount === 0 ? 'selected' : ''}>Unlimited (N Members — No Limit)</option>` : ''}
-                          ${[2, 3, 4, 5, 6, 7, 8, 10, 12, 16]
-                            .map((n) => `<option value="${n}" ${l.franchiseCount === n ? 'selected' : ''}>${n} Franchises</option>`)
-                            .join('')}
-                        </select>`
+                      : `<div style="display:flex;gap:6px;align-items:center;">
+                          <select id="sel-teams" class="select-input">
+                            ${appState.playMode === 'create' ? `<option value="0" ${!l.customTeamsMode && l.franchiseCount === 0 ? 'selected' : ''}>Unlimited (No Limit)</option>` : ''}
+                            ${[2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24]
+                              .map((n) => `<option value="${n}" ${!l.customTeamsMode && l.franchiseCount === n ? 'selected' : ''}>${n} Players</option>`)
+                              .join('')}
+                            <option value="custom" ${l.customTeamsMode || ![0, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24].includes(l.franchiseCount) ? 'selected' : ''}>Custom (${l.franchiseCount > 0 ? l.franchiseCount : 20})...</option>
+                          </select>
+                          ${
+                            l.customTeamsMode || ![0, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24].includes(l.franchiseCount)
+                              ? `<input id="inp-teams-custom" class="input-text" type="number" min="2" max="100" style="width:92px;flex-shrink:0;font-family:var(--font-mono);" value="${l.franchiseCount > 0 ? l.franchiseCount : 20}" placeholder="e.g. 20" />`
+                              : ''
+                          }
+                        </div>`
                   }
                 </div>`
           }
@@ -590,18 +600,26 @@ function renderLobby() {
           appState.playMode !== 'join'
             ? `<div class="form-row" style="margin-top:-6px;">
                 <div class="field-group">
-                  <label for="sel-squad-size">Members Per Team</label>
+                  <label for="sel-squad-size">Characters Per Team</label>
                   ${
                     cat.maxPlayersStrict === 2
                       ? `<select id="sel-squad-size" class="select-input" disabled>
                           <option value="3" selected>3 Members / Team (1v1 Battle)</option>
                         </select>`
-                      : `<select id="sel-squad-size" class="select-input">
-                          <option value="0" ${l.squadSize === 0 ? 'selected' : ''}>Format Preset Default</option>
-                          ${[3, 4, 5, 6, 7, 8, 9, 10, 12, 15]
-                            .map((n) => `<option value="${n}" ${l.squadSize === n ? 'selected' : ''}>${n} Members / Team</option>`)
-                            .join('')}
-                        </select>`
+                      : `<div style="display:flex;gap:6px;align-items:center;">
+                          <select id="sel-squad-size" class="select-input">
+                            <option value="0" ${!l.customSquadMode && l.squadSize === 0 ? 'selected' : ''}>Format Preset Default</option>
+                            ${[3, 4, 5, 6, 8, 10, 12, 15, 20]
+                              .map((n) => `<option value="${n}" ${!l.customSquadMode && l.squadSize === n ? 'selected' : ''}>${n} / Team</option>`)
+                              .join('')}
+                            <option value="custom" ${l.customSquadMode || (l.squadSize > 0 && ![3, 4, 5, 6, 8, 10, 12, 15, 20].includes(l.squadSize)) ? 'selected' : ''}>Custom (${l.squadSize > 0 ? l.squadSize : 12})...</option>
+                          </select>
+                          ${
+                            l.customSquadMode || (l.squadSize > 0 && ![3, 4, 5, 6, 8, 10, 12, 15, 20].includes(l.squadSize))
+                              ? `<input id="inp-squad-custom" class="input-text" type="number" min="1" max="30" style="width:92px;flex-shrink:0;font-family:var(--font-mono);" value="${l.squadSize > 0 ? l.squadSize : 12}" placeholder="1-30" />`
+                              : ''
+                          }
+                        </div>`
                   }
                 </div>
                 <div class="field-group">
@@ -794,13 +812,44 @@ function renderLobby() {
 
   const selTeams = document.getElementById('sel-teams');
   selTeams?.addEventListener('change', (e) => {
+    if (e.target.value === 'custom') {
+      appState.lobby.customTeamsMode = true;
+      if (!appState.lobby.franchiseCount || appState.lobby.franchiseCount < 2) {
+        appState.lobby.franchiseCount = 20;
+      }
+      renderLobby();
+      document.getElementById('inp-teams-custom')?.focus();
+      return;
+    }
+    appState.lobby.customTeamsMode = false;
     appState.lobby.franchiseCount = Number(e.target.value);
+    renderLobby();
+  });
+
+  document.getElementById('inp-teams-custom')?.addEventListener('input', (e) => {
+    const val = Math.max(2, Math.min(100, Math.floor(Number(e.target.value) || 2)));
+    appState.lobby.franchiseCount = val;
   });
 
   const selSquadSize = document.getElementById('sel-squad-size');
   selSquadSize?.addEventListener('change', (e) => {
+    if (e.target.value === 'custom') {
+      appState.lobby.customSquadMode = true;
+      if (!appState.lobby.squadSize || appState.lobby.squadSize < 1) {
+        appState.lobby.squadSize = 12;
+      }
+      renderLobby();
+      document.getElementById('inp-squad-custom')?.focus();
+      return;
+    }
+    appState.lobby.customSquadMode = false;
     appState.lobby.squadSize = Number(e.target.value) || 0;
     renderLobby();
+  });
+
+  document.getElementById('inp-squad-custom')?.addEventListener('input', (e) => {
+    const val = Math.max(1, Math.min(30, Math.floor(Number(e.target.value) || 1)));
+    appState.lobby.squadSize = val;
   });
 
   const selAiBots = document.getElementById('sel-ai-bots');
