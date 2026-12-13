@@ -14,8 +14,9 @@ import {
   roundCr,
 } from './public/js/engine/auction.js';
 import { getAiQuip, pickAiBidder } from './public/js/engine/ai.js';
-import { getCategoryConfig, isDuelCategory, pickRandomPowerfulEmblem } from './public/js/data/categories.js';
+import { getCategoryConfig, isDuelCategory, isQuizCategory, pickRandomPowerfulEmblem } from './public/js/data/categories.js';
 import { createBattleState, executeBattleTurn, pickAiBattleMove, selectLeadPokemon } from './public/js/engine/duel.js';
+import { advanceQuizQuestion, createQuizState, pickAiQuizBuzz, submitQuizAnswer } from './public/js/engine/quiz.js';
 
 function resolvePlayerFranchise(categoryId, franchiseId, rawName, rawEmblemDex, excludeDexSet = null) {
   const cat = getCategoryConfig(categoryId);
@@ -65,6 +66,7 @@ const ALLOWED_IMG_HOSTS = new Set([
   'static.wikia.nocookie.net',
   'upload.wikimedia.org',
   'thumb.wikimedia.org',
+  'commons.wikimedia.org',
   'raw.githubusercontent.com',
 ]);
 
@@ -218,11 +220,12 @@ function pushFeed(auctionState, type, text) {
 function serializeRoom(room) {
   return {
     code: room.code,
-    status: room.status, // LOBBY | AUCTION | FINISHED | BATTLE
+    status: room.status, // LOBBY | AUCTION | QUIZ | BATTLE | FINISHED
     hostId: room.hostId,
     config: room.config,
     players: room.players,
     auction: room.auction,
+    quiz: room.quiz || null,
     serverNow: Date.now(),
     lastReaction: room.lastReaction && Date.now() - room.lastReaction.ts < 5000 ? room.lastReaction : null,
   };
@@ -323,7 +326,7 @@ function finalizeSale(room, winner) {
   if (lot.pokemon.isLegendary) winner.legendaryCount += 1;
   lot.highestBidderId = winner.id;
   lot.status = 'SOLD';
-  pushFeed(st, 'sold', `SOLD! ${lot.pokemon.name} joins ${winner.name} for ${formatMoney(lot.currentBid)}.`);
+  pushFeed(st, 'sold', `SOLD! ${lot.pokemon.name} joins ${winner.ownerName || winner.name} (${winner.name}) for ${formatMoney(lot.currentBid)}.`);
   if (!winner.isHuman && Math.random() < 0.6) {
     pushFeed(st, 'chat', getAiQuip('sold', winner, lot));
   }
@@ -383,6 +386,7 @@ function placeRoomBid(room, teamId, amount) {
   lot.highestBidderId = team.id;
   lot.bidHistory.unshift({
     teamId: team.id,
+    ownerName: team.ownerName || team.name,
     teamShort: team.short,
     teamColor: team.color,
     amount,
@@ -392,7 +396,7 @@ function placeRoomBid(room, teamId, amount) {
   lot.maxTime = Math.max(lot.maxTime, st.rules.timerReset);
   room.lotDeadlineMs = Date.now() + lot.timeLeft * 1000;
 
-  pushFeed(st, 'bid', `${team.name} bid ${formatMoney(amount)} for ${lot.pokemon.name}`);
+  pushFeed(st, 'bid', `🔨 ${team.ownerName || team.name} (${team.short}) bid ${formatMoney(amount)} for ${lot.pokemon.name}`);
   if (!team.isHuman && lot.bidHistory.length >= 4 && Math.random() < 0.25) {
     pushFeed(st, 'chat', getAiQuip('war', team, lot));
   }
@@ -406,6 +410,57 @@ function placeRoomBid(room, teamId, amount) {
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
+    if (room.status === 'QUIZ' && room.quiz) {
+      const qz = room.quiz;
+      if (qz.status === 'ROUND_OVER') {
+        if (now >= (room.quizPauseDeadline || now)) {
+          advanceQuizQuestion(qz);
+          if (qz.status === 'FINISHED') {
+            room.status = 'FINISHED';
+          } else {
+            room.quizDeadlineMs = now + qz.maxTime * 1000;
+            room.aiQuizCooldownUntil = now + 1500;
+          }
+          saveRooms();
+          broadcastRoom(room);
+        }
+        continue;
+      }
+      if (qz.status === 'ACTIVE') {
+        if (!room.quizDeadlineMs) room.quizDeadlineMs = now + qz.maxTime * 1000;
+        qz.timeLeft = Math.max(0, Number(((room.quizDeadlineMs - now) / 1000).toFixed(2)));
+        if (room.config.includeAi !== false && now >= (room.aiQuizCooldownUntil || 0)) {
+          room.aiQuizCooldownUntil = now + 950;
+          const aiBuzz = pickAiQuizBuzz(qz);
+          if (aiBuzz) {
+            const res = submitQuizAnswer(qz, aiBuzz.playerId, aiBuzz.optionIdx);
+            if (qz.status === 'ROUND_OVER') {
+              room.quizPauseDeadline = now + 1800;
+            }
+            if (res.ok) {
+              saveRooms();
+              broadcastRoom(room);
+              continue;
+            }
+          }
+        }
+        if (qz.timeLeft <= 0) {
+          qz.status = 'ROUND_OVER';
+          qz.winnerPlayerId = null;
+          qz.winnerName = null;
+          const cq = qz.currentQuestion;
+          qz.log.unshift(`⏱ Q${cq.qNum}: Time Up! Answer: ${cq.options[cq.correctIdx]}`);
+          room.quizPauseDeadline = now + 1800;
+          saveRooms();
+          broadcastRoom(room);
+        } else if (now - (room.lastBroadcastAt || 0) >= 450) {
+          room.lastBroadcastAt = now;
+          broadcastRoom(room);
+        }
+      }
+      continue;
+    }
+
     if (room.status !== 'AUCTION' || !room.auction?.currentLot) continue;
     const lot = room.auction.currentLot;
     if (lot.status !== 'ACTIVE') continue;
@@ -649,6 +704,21 @@ const server = http.createServer(async (req, res) => {
           if (body.playerId !== room.hostId) {
             return sendJson(res, 403, { error: 'Only host can start auction' });
           }
+          if (isQuizCategory(room.config.categoryId)) {
+            room.quiz = createQuizState({
+              categoryId: room.config.categoryId,
+              franchiseCount: room.config.franchiseCount,
+              includeAi: room.config.includeAi !== false,
+              questionCount: room.config.squadSize || 20,
+              multiplayerPlayers: room.players,
+            });
+            room.status = 'QUIZ';
+            room.quizDeadlineMs = Date.now() + 12000;
+            room.aiQuizCooldownUntil = Date.now() + 1800;
+            saveRooms();
+            broadcastRoom(room);
+            return sendJson(res, 200, { ok: true });
+          }
           room.auction = createInitialAuctionState({
             ...room.config,
             multiplayerPlayers: room.players,
@@ -661,6 +731,20 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, { ok: true });
         }
 
+        if (req.method === 'POST' && sub === '/quiz-answer') {
+          if (room.status !== 'QUIZ' || !room.quiz) {
+            return sendJson(res, 400, { error: 'Quiz not active' });
+          }
+          const result = submitQuizAnswer(room.quiz, body.playerId, body.optionIdx);
+          if (!result.ok) return sendJson(res, 400, { error: result.reason });
+          if (room.quiz.status === 'ROUND_OVER') {
+            room.quizPauseDeadline = Date.now() + 1800;
+          }
+          saveRooms();
+          broadcastRoom(room);
+          return sendJson(res, 200, result);
+        }
+
         if (req.method === 'POST' && sub === '/bid') {
           if (room.status !== 'AUCTION') return sendJson(res, 400, { error: 'Not in auction' });
           const team = room.auction.teams.find((t) => t.playerId === body.playerId);
@@ -668,6 +752,32 @@ const server = http.createServer(async (req, res) => {
           const result = placeRoomBid(room, team.id, Number(body.amount));
           if (!result.ok) return sendJson(res, 400, { error: result.reason });
           return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && sub === '/sell') {
+          if (room.status !== 'AUCTION' || !room.auction) {
+            return sendJson(res, 400, { error: 'Auction not active' });
+          }
+          const team = room.auction.teams.find((t) => t.playerId === body.playerId);
+          if (!team) return sendJson(res, 403, { error: 'Player team not found' });
+          const targetDex = Number(body.dex);
+          const idx = team.squad.findIndex((m) => m.dex === targetDex);
+          if (idx < 0) return sendJson(res, 400, { error: 'Character not found in your squad' });
+          const [soldMon] = team.squad.splice(idx, 1);
+          if (soldMon.isLegendary) team.legendaryCount = Math.max(0, (team.legendaryCount || 1) - 1);
+          const refund = roundCr(Math.max(0.5, (soldMon.pricePaid || soldMon.basePrice || 0.5) * 0.85));
+          team.purse = roundCr(team.purse + refund);
+          room.auction.unsoldPool.push({
+            lotId: `resale-${Date.now()}-${soldMon.dex}`,
+            potId: soldMon.pot || 'resale',
+            potName: 'Released Resale Pool',
+            pokemon: { ...soldMon, pricePaid: undefined, retained: false },
+            basePrice: Math.max(MIN_BASE_PRICE, soldMon.basePrice || MIN_BASE_PRICE),
+          });
+          pushFeed(room.auction, 'system', `💸 ${team.ownerName || team.name} sold ${soldMon.name} back to pool (+${formatMoney(refund)} refund)!`);
+          saveRooms();
+          broadcastRoom(room);
+          return sendJson(res, 200, { ok: true, refund });
         }
 
         if (req.method === 'POST' && sub === '/pass') {

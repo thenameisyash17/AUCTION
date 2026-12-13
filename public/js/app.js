@@ -7,6 +7,7 @@ import {
   getItemDirectArtwork,
   getItemFallbackSvg,
   isDuelCategory,
+  isQuizCategory,
   pickRandomPowerfulEmblem,
 } from './data/categories.js';
 import {
@@ -27,6 +28,7 @@ import {
 import { computeAiValuation, getAiQuip, pickAiBidder } from './engine/ai.js';
 import { analyzeSquad, computeLiveWinProbabilities, computeRoleCategoryWinRates, getEffectiveness, simulateChampionship } from './engine/battleSim.js';
 import { createBattleState, executeBattleTurn, getDuelMoveMultiplier, pickAiBattleMove, selectLeadPokemon } from './engine/duel.js';
+import { advanceQuizQuestion, createQuizState, pickAiQuizBuzz, submitQuizAnswer } from './engine/quiz.js';
 import { soundEngine } from './engine/sound.js';
 import { MultiplayerClient } from './net/multiplayer.js';
 
@@ -86,6 +88,10 @@ const appState = {
   lastLocalReactionAt: 0,
   mpTimerAnchor: null,
   mpTimerInterval: null,
+  quiz: null,
+  soloQuizInterval: null,
+  soloQuizLastTick: 0,
+  soloQuizAiCooldown: 0,
 };
 
 function isYashAdmin() {
@@ -451,6 +457,7 @@ const el = {
   viewWaiting: document.getElementById('view-waiting'),
   viewAuction: document.getElementById('view-auction'),
   viewBattle: document.getElementById('view-battle'),
+  viewQuiz: document.getElementById('view-quiz'),
   viewFinale: document.getElementById('view-finale'),
   franchiseStandings: document.getElementById('franchise-standings'),
   leagueCapPill: document.getElementById('league-cap-pill'),
@@ -540,6 +547,7 @@ function switchView(nextView) {
   el.viewWaiting.classList.toggle('hidden', nextView !== 'WAITING');
   el.viewAuction.classList.toggle('hidden', nextView !== 'AUCTION');
   el.viewBattle?.classList.toggle('hidden', nextView !== 'BATTLE');
+  el.viewQuiz?.classList.toggle('hidden', nextView !== 'QUIZ');
   el.viewFinale.classList.toggle('hidden', nextView !== 'FINALE');
 
   el.btnExit.classList.toggle('hidden', nextView === 'LOBBY');
@@ -570,6 +578,11 @@ function renderTopbarStatus() {
   }
   if (appState.view === 'BATTLE' && appState.auction?.battle) {
     el.topbarStatus.innerHTML = `<span class="status-chip">⚔️ ${escapeHtml(appState.auction.battle.title || '1v1 Battle')} · Turn ${appState.auction.battle.turnNumber}</span>`;
+    return;
+  }
+  if (appState.view === 'QUIZ' && appState.quiz) {
+    const qz = appState.quiz;
+    el.topbarStatus.innerHTML = `<span class="status-chip">🧠 Q ${Math.min(qz.currentIdx + 1, qz.totalQuestions)}/${qz.totalQuestions} · ${qz.totalBankSize}+ Bank</span>`;
     return;
   }
   if (appState.view === 'FINALE') {
@@ -653,36 +666,19 @@ function renderLobby() {
 
         ${
           appState.playMode !== 'join'
-            ? `<div class="form-row" style="margin-top:-6px;">
+            ? `<div class="form-row" style="grid-template-columns:1fr;margin-top:-6px;">
                 <div class="field-group">
-                  <label for="sel-squad-size">Characters Per Team</label>
-                  ${
-                    cat.maxPlayersStrict === 2
-                      ? `<select id="sel-squad-size" class="select-input" disabled>
-                          <option value="3" selected>3 Members / Team (1v1 Battle)</option>
-                        </select>`
-                      : `<div style="display:flex;gap:6px;align-items:center;">
-                          <select id="sel-squad-size" class="select-input">
-                            <option value="0" ${!l.customSquadMode && l.squadSize === 0 ? 'selected' : ''}>Format Preset Default</option>
-                            ${[3, 4, 5, 6, 8, 10, 12, 15, 20]
-                              .map((n) => `<option value="${n}" ${!l.customSquadMode && l.squadSize === n ? 'selected' : ''}>${n} / Team</option>`)
-                              .join('')}
-                            <option value="custom" ${l.customSquadMode || (l.squadSize > 0 && ![3, 4, 5, 6, 8, 10, 12, 15, 20].includes(l.squadSize)) ? 'selected' : ''}>Custom (${l.squadSize > 0 ? l.squadSize : 12})...</option>
-                          </select>
-                          ${
-                            l.customSquadMode || (l.squadSize > 0 && ![3, 4, 5, 6, 8, 10, 12, 15, 20].includes(l.squadSize))
-                              ? `<input id="inp-squad-custom" class="input-text" type="number" min="1" max="100" style="width:92px;flex-shrink:0;font-family:var(--font-mono);" value="${l.squadSize > 0 ? l.squadSize : 12}" placeholder="N (1-100)" />`
-                              : ''
-                          }
-                        </div>`
-                  }
-                </div>
-                <div class="field-group">
-                  <label for="sel-ai-bots">AI Bots</label>
-                  <select id="sel-ai-bots" class="select-input">
-                    <option value="yes" ${l.includeAi ? 'selected' : ''}>Needed — Fill empty slots with Smart AI</option>
-                    <option value="no" ${!l.includeAi ? 'selected' : ''}>Not Needed — Human players only</option>
-                  </select>
+                  <label>AI Opponents</label>
+                  <div class="radio-group" id="radio-ai-bots">
+                    <label class="radio-pill ${l.includeAi ? 'active' : ''}">
+                      <input type="radio" name="ai-bots" value="yes" ${l.includeAi ? 'checked' : ''} />
+                      <span>🤖 Smart AI Fill</span>
+                    </label>
+                    <label class="radio-pill ${!l.includeAi ? 'active' : ''}">
+                      <input type="radio" name="ai-bots" value="no" ${!l.includeAi ? 'checked' : ''} />
+                      <span>👤 Humans Only</span>
+                    </label>
+                  </div>
                 </div>
               </div>`
             : ''
@@ -690,11 +686,13 @@ function renderLobby() {
 
         <button id="btn-launch-lobby" class="btn-primary lobby-cta" style="margin-top:4px;margin-bottom:16px;" type="button">
           ${
-            appState.playMode === 'solo'
-              ? `🚀 Enter ${escapeHtml(cat.name)} Auction`
-              : appState.playMode === 'create'
-                ? '🚀 Create Multiplayer Room'
-                : '🚀 Join Live Room'
+            cat.isQuiz && appState.playMode === 'solo'
+              ? `🧠 Start ${escapeHtml(cat.name)}`
+              : appState.playMode === 'solo'
+                ? `🚀 Enter ${escapeHtml(cat.name)} Auction`
+                : appState.playMode === 'create'
+                  ? '🚀 Create Multiplayer Room'
+                  : '🚀 Join Live Room'
           }
         </button>
 
@@ -862,11 +860,12 @@ function renderLobby() {
       appState.playMode = btn.dataset.playmode;
       if (appState.playMode === 'create') {
         appState.lobby.franchiseCount = 0;
+      } else if (appState.playMode === 'join') {
+        // Require a fresh username entry when joining via code/link
+        appState.lobby.playerName = '';
+        refreshOpenRooms();
       } else if (appState.playMode === 'solo' && appState.lobby.franchiseCount === 0) {
         appState.lobby.franchiseCount = 6;
-      }
-      if (appState.playMode === 'join') {
-        refreshOpenRooms();
       }
       renderLobby();
     });
@@ -908,39 +907,16 @@ function renderLobby() {
     appState.lobby.franchiseCount = val;
   });
 
-  const selSquadSize = document.getElementById('sel-squad-size');
-  selSquadSize?.addEventListener('change', (e) => {
-    if (e.target.value === 'custom') {
-      appState.lobby.customSquadMode = true;
-      if (!appState.lobby.squadSize || appState.lobby.squadSize < 1) {
-        appState.lobby.squadSize = 12;
-      }
+  el.viewLobby.querySelectorAll('input[name="ai-bots"]').forEach((radio) => {
+    radio.addEventListener('change', (e) => {
+      appState.lobby.includeAi = e.target.value === 'yes';
       renderLobby();
-      document.getElementById('inp-squad-custom')?.focus();
-      return;
-    }
-    appState.lobby.customSquadMode = false;
-    appState.lobby.squadSize = Number(e.target.value) || 0;
-    renderLobby();
-  });
-
-  document.getElementById('inp-squad-custom')?.addEventListener('input', (e) => {
-    const val = Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1)));
-    appState.lobby.squadSize = val;
-    const fInp = document.getElementById('inp-format-custom');
-    if (fInp) fInp.value = String(val);
+    });
   });
 
   document.getElementById('inp-format-custom')?.addEventListener('input', (e) => {
     const val = Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1)));
     appState.lobby.squadSize = val;
-    const sInp = document.getElementById('inp-squad-custom');
-    if (sInp) sInp.value = String(val);
-  });
-
-  const selAiBots = document.getElementById('sel-ai-bots');
-  selAiBots?.addEventListener('change', (e) => {
-    appState.lobby.includeAi = e.target.value === 'yes';
   });
 
   document.getElementById('btn-check-room')?.addEventListener('click', () => {
@@ -1053,7 +1029,42 @@ async function refreshOpenRooms() {
   }
 }
 
-async function inspectAndSelectRoom(rawCode) {
+function promptJoinUsername(roomCode = '', onConfirm = null) {
+  const cleanCode = String(roomCode || '').trim().toUpperCase();
+  el.detailsModalTitle.textContent = cleanCode ? `Enter Username to Join Room ${cleanCode}` : 'Enter Username to Join Room';
+  el.detailsModalBody.innerHTML = `
+    <form id="join-username-form" style="display:flex;flex-direction:column;gap:12px;">
+      <p style="font-size:0.86rem;color:var(--text-secondary);">
+        Please enter your player username${cleanCode ? ` for room <strong>${escapeHtml(cleanCode)}</strong>` : ''}. Your name will be shown whenever you bid.
+      </p>
+      <input id="inp-join-prompt-name" class="input-text" maxlength="20" required placeholder="Enter your username..." value="" autocomplete="off" />
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button id="btn-cancel-join-prompt" class="btn-secondary" type="button">Cancel</button>
+        <button class="btn-primary" style="padding:10px 18px;font-size:0.88rem;" type="submit">Continue</button>
+      </div>
+    </form>
+  `;
+  el.detailsModal.classList.remove('hidden');
+  setTimeout(() => document.getElementById('inp-join-prompt-name')?.focus(), 40);
+
+  document.getElementById('btn-cancel-join-prompt')?.addEventListener('click', () => {
+    el.detailsModal.classList.add('hidden');
+    document.getElementById('inp-name')?.focus();
+  });
+
+  document.getElementById('join-username-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const val = (document.getElementById('inp-join-prompt-name')?.value || '').trim();
+    if (!val) return showToast('Please enter your username', 'error');
+    appState.lobby.playerName = val;
+    const inpNameEl = document.getElementById('inp-name');
+    if (inpNameEl) inpNameEl.value = val;
+    el.detailsModal.classList.add('hidden');
+    if (typeof onConfirm === 'function') await onConfirm(val);
+  });
+}
+
+async function inspectAndSelectRoom(rawCode, { askNameIfMissing = false } = {}) {
   try {
     const clean = String(rawCode || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
     if (!clean) return showToast('Enter a room code first', 'error');
@@ -1069,6 +1080,9 @@ async function inspectAndSelectRoom(rawCode) {
     const maxLabel = room.config.franchiseCount > 0 ? `/${room.config.franchiseCount}` : ' · Unlimited';
     showToast(`Room ${room.code} (${roomCat.name}) found (${room.players.length}${maxLabel} players)`, 'success');
     renderLobby();
+    if (askNameIfMissing && !appState.lobby.playerName.trim()) {
+      promptJoinUsername(room.code);
+    }
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -1078,6 +1092,10 @@ async function handleLobbySubmit() {
   const l = appState.lobby;
   const playerName = l.playerName.trim();
   if (!playerName) {
+    if (appState.playMode === 'join') {
+      promptJoinUsername(l.joinCode, () => handleLobbySubmit());
+      return;
+    }
     showToast('Please enter your Manager Name', 'error');
     document.getElementById('inp-name')?.focus();
     return;
@@ -1091,6 +1109,21 @@ async function handleLobbySubmit() {
 
   if (appState.playMode === 'solo') {
     appState.isMultiplayer = false;
+    if (isQuizCategory(l.categoryId)) {
+      appState.quiz = createQuizState({
+        categoryId: l.categoryId,
+        franchiseCount: l.franchiseCount,
+        includeAi: l.includeAi,
+        questionCount: l.squadSize > 0 ? l.squadSize : 20,
+        humanFranchiseId: l.franchiseId,
+        humanName: playerName,
+      });
+      appState.myTeamId = l.franchiseId;
+      switchView('QUIZ');
+      startSoloQuizLoop();
+      renderQuizArena();
+      return;
+    }
     appState.myTeamId = l.franchiseId;
     appState.auction = createInitialAuctionState({
       categoryId: l.categoryId,
@@ -1251,6 +1284,21 @@ function bindMultiplayerHandlers() {
           updateTimerUI();
         }
       }
+      return;
+    }
+
+    if (room.status === 'QUIZ' && room.quiz) {
+      appState.quiz = room.quiz;
+      if (appState.view !== 'QUIZ') switchView('QUIZ');
+      renderQuizArena();
+      return;
+    }
+
+    if (room.status === 'FINISHED' && room.quiz) {
+      appState.quiz = room.quiz;
+      if (appState.view !== 'QUIZ') switchView('QUIZ');
+      renderQuizArena();
+      launchConfetti('#FACC15');
       return;
     }
 
@@ -1482,6 +1530,7 @@ function executeLocalBid(teamId, amount) {
   lot.highestBidderId = team.id;
   lot.bidHistory.unshift({
     teamId: team.id,
+    ownerName: team.ownerName || team.name,
     teamShort: team.short,
     teamColor: team.color,
     amount,
@@ -1491,7 +1540,7 @@ function executeLocalBid(teamId, amount) {
   lot.maxTime = Math.max(lot.maxTime, st.rules.timerReset);
 
   soundEngine.playBid(team.isHuman);
-  pushLocalFeed('bid', `${team.name} bid ${formatMoney(amount)} for ${lot.pokemon.name}`);
+  pushLocalFeed('bid', `🔨 ${team.ownerName || team.name} (${team.short}) bid ${formatMoney(amount)} for ${lot.pokemon.name}`);
   if (!team.isHuman && lot.bidHistory.length >= 4 && Math.random() < 0.25) {
     pushLocalFeed('chat', getAiQuip('war', team, lot));
   }
@@ -2181,7 +2230,7 @@ function renderAuctionFull() {
         <div class="bidder-pill" style="${highestTeam ? `border:1.5px solid ${highestTeam.color};color:${highestTeam.color}` : ''}">
           ${
             highestTeam
-              ? `${renderTeamBadgeHtml(highestTeam, st.rules.categoryId || 'pokemon', 22)} ${escapeHtml(highestTeam.name)}`
+              ? `${renderTeamBadgeHtml(highestTeam, st.rules.categoryId || 'pokemon', 22)} ${escapeHtml(highestTeam.ownerName || highestTeam.name)} (${escapeHtml(highestTeam.short)})`
               : 'Awaiting Opening Bid'
           }
         </div>
@@ -2200,7 +2249,7 @@ function renderAuctionFull() {
                   .map(
                     (b) => `
                 <div class="bid-hist-item">
-                  <span><strong style="color:${b.teamColor}">${b.teamShort}</strong> placed bid</span>
+                  <span><strong style="color:${b.teamColor}">${escapeHtml(b.ownerName || b.teamShort)}</strong> (${escapeHtml(b.teamShort)}) bid</span>
                   <strong style="font-family:var(--font-mono)">${formatMoney(b.amount)}</strong>
                 </div>
               `
@@ -2410,7 +2459,9 @@ function renderRightPanel() {
           myTeam.squad.length > 0
             ? myTeam.squad
                 .map(
-                  (mon) => `
+                  (mon) => {
+                    const refund = roundCr(Math.max(0.5, (mon.pricePaid || mon.basePrice || 0.5) * 0.85));
+                    return `
               <div class="squad-mon-row" data-inspect-dex="${mon.dex}" style="cursor:pointer;">
                 <div class="squad-mon-left">
                   <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
@@ -2419,15 +2470,29 @@ function renderRightPanel() {
                     <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role} · OVR ${mon.ovr}</div>
                   </div>
                 </div>
-                <div class="squad-mon-price">${formatMoney(mon.pricePaid)}${mon.retained ? ' (R)' : ''}</div>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                  <div class="squad-mon-price">${formatMoney(mon.pricePaid)}${mon.retained ? ' (R)' : ''}</div>
+                  ${
+                    st.phase === 'AUCTION'
+                      ? `<button type="button" class="btn-sell-mon" data-sell-dex="${mon.dex}" title="Sell back to pool for +${formatMoney(refund)}">💸 Sell</button>`
+                      : ''
+                  }
+                </div>
               </div>
-            `
+            `;
+                  }
                 )
                 .join('')
             : `<div style="text-align:center;color:var(--text-muted);font-size:0.84rem;padding:24px 10px;">Your squad is empty. Place a bid to make your first signing!</div>`
         }
       </div>
     `;
+    el.rightPanelBody.querySelectorAll('[data-sell-dex]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleSellCharacter(Number(btn.dataset.sellDex));
+      });
+    });
     el.rightPanelBody.querySelectorAll('[data-inspect-dex]').forEach((row) => {
       row.addEventListener('click', () => {
         const mon = myTeam.squad.find((m) => m.dex === Number(row.dataset.inspectDex));
@@ -3119,8 +3184,220 @@ function openPoolModal(initialFilter = 'all') {
 }
 
 // ================= GLOBAL EVENTS & KEYBOARD =================
+function stopSoloQuizLoop() {
+  if (appState.soloQuizInterval) {
+    clearInterval(appState.soloQuizInterval);
+    appState.soloQuizInterval = null;
+  }
+}
+
+function startSoloQuizLoop() {
+  stopSoloQuizLoop();
+  appState.soloQuizLastTick = Date.now();
+  appState.soloQuizAiCooldown = Date.now() + 1800;
+  appState.soloQuizInterval = setInterval(() => {
+    const qz = appState.quiz;
+    if (!qz || appState.view !== 'QUIZ' || appState.isMultiplayer) return;
+    const now = Date.now();
+    const dt = Math.min(0.5, (now - appState.soloQuizLastTick) / 1000);
+    appState.soloQuizLastTick = now;
+
+    if (qz.status === 'ROUND_OVER') {
+      qz.roundPauseLeft = Math.max(0, (qz.roundPauseLeft || 0) - dt);
+      if (qz.roundPauseLeft <= 0) {
+        advanceQuizQuestion(qz);
+        appState.soloQuizAiCooldown = now + 1500;
+        renderQuizArena();
+        if (qz.status === 'FINISHED') {
+          stopSoloQuizLoop();
+          launchConfetti('#FACC15');
+        }
+      }
+      return;
+    }
+
+    if (qz.status === 'ACTIVE') {
+      qz.timeLeft = Math.max(0, qz.timeLeft - dt);
+      if (now >= appState.soloQuizAiCooldown) {
+        appState.soloQuizAiCooldown = now + 900;
+        const aiBuzz = pickAiQuizBuzz(qz);
+        if (aiBuzz) {
+          const res = submitQuizAnswer(qz, aiBuzz.playerId, aiBuzz.optionIdx);
+          if (res.ok) {
+            renderQuizArena();
+            return;
+          }
+        }
+      }
+      if (qz.timeLeft <= 0) {
+        qz.status = 'ROUND_OVER';
+        qz.roundPauseLeft = 1.8;
+        qz.winnerPlayerId = null;
+        qz.winnerName = null;
+        const cq = qz.currentQuestion;
+        qz.log.unshift(`⏱ Q${cq.qNum}: Time Up! Answer: ${cq.options[cq.correctIdx]}`);
+        renderQuizArena();
+      } else {
+        const timerBar = document.getElementById('quiz-timer-fill');
+        const timerTxt = document.getElementById('quiz-timer-sec');
+        if (timerBar) timerBar.style.width = `${Math.max(0, Math.round((qz.timeLeft / qz.maxTime) * 100))}%`;
+        if (timerTxt) timerTxt.textContent = `${Math.max(0, Math.ceil(qz.timeLeft))}s`;
+      }
+    }
+  }, 150);
+}
+
+async function handleQuizOptionClick(optionIdx) {
+  const qz = appState.quiz;
+  if (!qz || qz.status !== 'ACTIVE') return;
+  if (appState.isMultiplayer) {
+    try {
+      await mpClient.sendQuizAnswer(optionIdx);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    return;
+  }
+  const myPlayer = qz.players.find((p) => p.isHuman) || qz.players[0];
+  const res = submitQuizAnswer(qz, myPlayer.id, optionIdx);
+  if (!res.ok) return showToast(res.reason, 'error');
+  if (res.correct) soundEngine.playSold();
+  renderQuizArena();
+}
+
+function renderQuizArena() {
+  const qz = appState.quiz;
+  if (!qz || !el.viewQuiz) return;
+  renderTopbarStatus();
+  const myId = appState.isMultiplayer ? mpClient.playerId : (qz.players.find((p) => p.isHuman)?.id || qz.players[0]?.id);
+  const sorted = [...qz.players].sort((a, b) => b.score - a.score || b.fastestWins - a.fastestWins);
+  const topScore = sorted[0]?.score || 0;
+
+  if (qz.status === 'FINISHED') {
+    const champ = sorted[0];
+    el.viewQuiz.innerHTML = `
+      <div class="quiz-card" style="text-align:center;">
+        <div class="lobby-kicker">🧠 Marvel Quiz Final Result</div>
+        <h1 style="font-size:1.9rem;font-weight:900;margin:8px 0;">🏆 Winner: ${escapeHtml(champ?.name || 'Champion')}</h1>
+        <p style="font-size:1rem;font-weight:700;color:#15803D;margin-bottom:14px;">Score: ${champ?.score || 0} / ${qz.totalQuestions} Marks</p>
+        <div class="quiz-scoreboard" style="justify-content:center;margin-bottom:16px;">
+          ${sorted.map((p, i) => `
+            <div class="quiz-score-pill ${i === 0 ? 'is-leader' : ''}">
+              <strong>#${i + 1} ${escapeHtml(p.name)}</strong>
+              <span style="font-family:var(--font-mono);color:var(--blue);">${p.score} pts</span>
+            </div>
+          `).join('')}
+        </div>
+        <button id="btn-quiz-play-again" class="btn-primary" type="button">🔄 Play Again</button>
+      </div>
+    `;
+    document.getElementById('btn-quiz-play-again')?.addEventListener('click', exitToLobby);
+    return;
+  }
+
+  const q = qz.currentQuestion;
+  const iGuessedWrong = qz.answeredWrongIds.includes(myId);
+  const timerPct = Math.max(0, Math.round((qz.timeLeft / Math.max(1, qz.maxTime)) * 100));
+
+  el.viewQuiz.innerHTML = `
+    <div class="quiz-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <span class="badge-muted" style="background:#EFF6FF;color:#1D4ED8;">🧠 Marvel Quiz · Question ${q.qNum} / ${qz.totalQuestions}</span>
+        <strong id="quiz-timer-sec" style="font-family:var(--font-mono);font-size:0.95rem;color:${qz.timeLeft <= 4 ? '#DC2626' : '#0F172A'};">${Math.max(0, Math.ceil(qz.timeLeft))}s</strong>
+      </div>
+      <div class="odds-bar-track" style="height:6px;margin-bottom:12px;">
+        <div id="quiz-timer-fill" class="odds-bar-fill" style="width:${timerPct}%;background:#2563EB;"></div>
+      </div>
+
+      <div class="quiz-scoreboard" style="margin-bottom:14px;">
+        ${sorted.map((p) => `
+          <div class="quiz-score-pill ${p.score > 0 && p.score === topScore ? 'is-leader' : ''}" style="border-color:${p.color}55;">
+            <span>${escapeHtml(p.name)}${p.id === myId ? ' (You)' : ''}</span>
+            <strong style="font-family:var(--font-mono);color:${p.color};">${p.score}</strong>
+          </div>
+        `).join('')}
+      </div>
+
+      <h2 style="font-size:1.18rem;font-weight:800;line-height:1.4;color:var(--text-main);">${escapeHtml(q.prompt)}</h2>
+
+      ${
+        qz.status === 'ROUND_OVER'
+          ? `<div style="margin-top:10px;padding:9px 12px;border-radius:8px;background:${qz.winnerName ? '#DCFCE7' : '#FEF3C7'};color:${qz.winnerName ? '#15803D' : '#92400E'};font-weight:700;font-size:0.86rem;">
+              ${qz.winnerName ? `⚡ ${escapeHtml(qz.winnerName)} clicked first &amp; scored +1 Mark!` : `⏱ Time Up! Answer: ${escapeHtml(q.options[q.correctIdx])}`}
+            </div>`
+          : iGuessedWrong
+            ? `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:#FEF2F2;color:#DC2626;font-weight:700;font-size:0.82rem;">❌ Wrong answer! Locked out for this question while others race.</div>`
+            : `<div style="margin-top:6px;font-size:0.76rem;color:var(--text-muted);">First player to click the right option wins +1 Mark!</div>`
+      }
+
+      <div class="quiz-options-grid">
+        ${q.options
+          .map((opt, idx) => {
+            const letter = ['A', 'B', 'C', 'D'][idx];
+            const showRight = qz.status === 'ROUND_OVER' && idx === q.correctIdx;
+            return `
+          <button
+            type="button"
+            class="quiz-opt-btn ${showRight ? 'is-correct' : iGuessedWrong && qz.status === 'ACTIVE' ? 'is-wrong' : ''}"
+            data-quiz-opt="${idx}"
+            ${qz.status !== 'ACTIVE' || iGuessedWrong ? 'disabled' : ''}
+          >
+            <span class="quiz-opt-key">${letter}</span>
+            <span>${escapeHtml(opt)}</span>
+          </button>`;
+          })
+          .join('')}
+      </div>
+    </div>
+
+    <div class="quiz-card" style="padding:14px 16px;">
+      <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;">Live Quiz Feed</div>
+      <div style="display:flex;flex-direction:column;gap:4px;font-size:0.8rem;color:var(--text-secondary);">
+        ${(qz.log || []).slice(0, 5).map((line) => `<div>${escapeHtml(line)}</div>`).join('')}
+      </div>
+    </div>
+  `;
+
+  el.viewQuiz.querySelectorAll('[data-quiz-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => handleQuizOptionClick(Number(btn.dataset.quizOpt)));
+  });
+}
+
+async function handleSellCharacter(dex) {
+  const st = appState.auction;
+  if (!st || st.phase !== 'AUCTION') return;
+  if (appState.isMultiplayer) {
+    try {
+      const res = await mpClient.sellPlayer(dex);
+      showToast(`Sold back for +${formatMoney(res.refund)}!`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    return;
+  }
+  const myTeam = st.teams.find((t) => t.id === appState.myTeamId);
+  if (!myTeam) return;
+  const idx = myTeam.squad.findIndex((m) => m.dex === Number(dex));
+  if (idx < 0) return;
+  const [soldMon] = myTeam.squad.splice(idx, 1);
+  if (soldMon.isLegendary) myTeam.legendaryCount = Math.max(0, (myTeam.legendaryCount || 1) - 1);
+  const refund = roundCr(Math.max(0.5, (soldMon.pricePaid || soldMon.basePrice || 0.5) * 0.85));
+  myTeam.purse = roundCr(myTeam.purse + refund);
+  st.unsoldPool.push({
+    lotId: `resale-${Date.now()}-${soldMon.dex}`,
+    potId: soldMon.pot || 'resale',
+    potName: 'Released Resale Pool',
+    pokemon: { ...soldMon, pricePaid: undefined, retained: false },
+    basePrice: Math.max(MIN_BASE_PRICE, soldMon.basePrice || MIN_BASE_PRICE),
+  });
+  pushLocalFeed('system', `💸 ${myTeam.ownerName || myTeam.name} sold ${soldMon.name} back to pool (+${formatMoney(refund)} refund)!`);
+  showToast(`Sold ${soldMon.name} for +${formatMoney(refund)}`, 'success');
+  renderAuctionFull();
+}
+
 function exitToLobby() {
   stopSoloLoop();
+  stopSoloQuizLoop();
   stopMpTimerLoop();
   clearPersonalWinRate();
   mpClient.disconnect();
@@ -3128,6 +3405,7 @@ function exitToLobby() {
   appState.isMultiplayer = false;
   appState.room = null;
   appState.auction = null;
+  appState.quiz = null;
   switchView('LOBBY');
   renderLobby();
 }
@@ -3215,11 +3493,12 @@ async function boot() {
   const urlRoom = params.get('room');
   if (urlRoom) {
     appState.playMode = 'join';
+    appState.lobby.playerName = '';
     appState.lobby.joinCode = urlRoom.toUpperCase();
     switchView('LOBBY');
     renderLobby();
     await refreshOpenRooms();
-    await inspectAndSelectRoom(urlRoom);
+    await inspectAndSelectRoom(urlRoom, { askNameIfMissing: true });
     return;
   }
 
@@ -3238,9 +3517,15 @@ async function boot() {
           appState.room = room;
           bindMultiplayerHandlers();
           mpClient.connectStream();
-          if (room.status === 'LOBBY') {
+          if (room.status === 'WAITING' || room.status === 'LOBBY') {
             switchView('WAITING');
             renderWaitingRoom();
+            return;
+          }
+          if (room.status === 'QUIZ' && room.quiz) {
+            appState.quiz = room.quiz;
+            switchView('QUIZ');
+            renderQuizArena();
             return;
           }
           if (room.status === 'BATTLE' && room.auction?.battle) {

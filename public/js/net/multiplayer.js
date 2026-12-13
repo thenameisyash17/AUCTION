@@ -132,6 +132,10 @@ export class MultiplayerClient {
     return this._post('/pass', { playerId: this.playerId });
   }
 
+  async sellPlayer(dex) {
+    return this._post('/sell', { playerId: this.playerId, dex });
+  }
+
   async sendChat(text) {
     return this._post('/chat', { playerId: this.playerId, text });
   }
@@ -146,6 +150,10 @@ export class MultiplayerClient {
 
   async sendBattleMove({ moveIndex, switchIndex }) {
     return this._post('/battle-move', { playerId: this.playerId, moveIndex, switchIndex });
+  }
+
+  async sendQuizAnswer(optionIdx) {
+    return this._post('/quiz-answer', { playerId: this.playerId, optionIdx });
   }
 
   async finishEarly() {

@@ -66,7 +66,7 @@ export const POKEMON_DATA = {
   id: 'pokemon',
   name: 'Pokémon',
   icon: '⚡',
-  tagline: '92 Pokémon across 8 Regions',
+  tagline: '114 Pokémon across 8 Regions',
   capLabel: 'Leg.',
   statLabels: ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'],
   metaLabels: ['Ability', 'Signature Move'],
@@ -94,11 +94,21 @@ export const MARVEL_DUEL_DATA = {
   maxPlayersStrict: 2,
 };
 
+export const MARVEL_QUIZ_DATA = {
+  ...MARVEL_DATA,
+  id: 'marvel_quiz',
+  name: 'Marvel Quiz',
+  icon: '🧠',
+  tagline: '112 Random MCU Qs · Fastest Right Click Wins +1',
+  isQuiz: true,
+};
+
 export const CATEGORIES = [
   POKEMON_DATA,
   POKEMON_DUEL_DATA,
   MARVEL_DATA,
   MARVEL_DUEL_DATA,
+  MARVEL_QUIZ_DATA,
   DC_DATA,
   BEN10_DATA,
   TFI_DATA,
@@ -107,6 +117,10 @@ export const CATEGORIES = [
 
 export function isDuelCategory(categoryId = 'pokemon') {
   return categoryId === 'pokemon_battle' || categoryId === 'marvel_battle';
+}
+
+export function isQuizCategory(categoryId = 'pokemon') {
+  return categoryId === 'marvel_quiz';
 }
 
 export function getCategoryConfig(categoryId = 'pokemon') {
