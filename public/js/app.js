@@ -148,9 +148,24 @@ function renderYashAnalyticsDrawer() {
 
   const lot = st.currentLot;
   const catId = st.rules.categoryId || 'pokemon';
+  const cat = getCategoryConfig(catId);
+  const maxPoolOvr = Math.max(...cat.pool.map((p) => p.ovr || 90), 85);
   const liveRates = computeLiveWinProbabilities(st.teams, st.rules);
   const roleLeaders = computeRoleCategoryWinRates(st.teams, st.rules);
   const myImpact = lot ? computeLotWinImpact(st, lot, appState.myTeamId) : null;
+  const lotPowerRate = lot ? computeCharacterPowerRate(lot.pokemon, maxPoolOvr) : 0;
+
+  const ownerByDex = new Map();
+  for (const t of st.teams) {
+    for (const m of t.squad) ownerByDex.set(m.dex, t.short);
+  }
+  const rankedPool = [...cat.pool]
+    .map((p) => ({
+      ...p,
+      powerRate: computeCharacterPowerRate(p, maxPoolOvr),
+      ownerShort: ownerByDex.get(p.dex) || null,
+    }))
+    .sort((a, b) => b.powerRate - a.powerRate || (b.ovr || 0) - (a.ovr || 0));
 
   const myTeamObj = st.teams.find((t) => t.id === appState.myTeamId);
   const myVal = lot && myTeamObj ? computeAiValuation(myTeamObj, lot, st) : 0;
@@ -189,7 +204,7 @@ function renderYashAnalyticsDrawer() {
       lot
         ? `<div class="yash-section">
             <div class="yash-section-label">
-              <span>${escapeHtml(lot.pokemon.name)} · Best Price &amp; Boost</span>
+              <span>${escapeHtml(lot.pokemon.name)} · ⚡ ${lotPowerRate}% Power</span>
               <span>${formatMoney(lot.currentBid > 0 ? lot.currentBid : lot.basePrice)}</span>
             </div>
             <div class="yash-impact-row" style="background:#EEF2FF;padding:5px 7px;border-radius:7px;margin-bottom:5px;font-weight:700;">
@@ -271,7 +286,7 @@ function renderYashAnalyticsDrawer() {
               .map(
                 (q, idx) => `
               <div class="yash-impact-row" style="font-size:0.73rem;">
-                <span>${idx + 1}. <strong>${escapeHtml(q.pokemon.name)}</strong> (${escapeHtml(q.pokemon.role)})</span>
+                <span>${idx + 1}. <strong>${escapeHtml(q.pokemon.name)}</strong> (${computeCharacterPowerRate(q.pokemon, maxPoolOvr)}%)</span>
                 <span style="font-family:var(--font-mono);color:var(--text-muted);">OVR ${q.pokemon.ovr} · ${formatMoney(q.basePrice)}</span>
               </div>
             `
@@ -280,6 +295,29 @@ function renderYashAnalyticsDrawer() {
           </div>`
         : ''
     }
+
+    <div class="yash-section">
+      <div class="yash-section-label">
+        <span>All Character Power Rates</span>
+        <span>${rankedPool.length} Total</span>
+      </div>
+      <div style="max-height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding-right:2px;">
+        ${rankedPool
+          .map((p) => {
+            const pCol = p.powerRate >= 85 ? '#15803D' : p.powerRate >= 65 ? '#1D4ED8' : '#B45309';
+            return `
+          <div class="yash-impact-row" style="font-size:0.72rem;padding:2px 0;">
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              <strong>${escapeHtml(p.name)}</strong>
+              <span style="color:var(--text-muted);">${p.ownerShort ? `· ${escapeHtml(p.ownerShort)}` : `· ${escapeHtml(p.role)}`}</span>
+            </span>
+            <span style="font-family:var(--font-mono);font-weight:700;color:${pCol};flex-shrink:0;">${p.powerRate}% (OVR ${p.ovr})</span>
+          </div>
+        `;
+          })
+          .join('')}
+      </div>
+    </div>
   `;
 
   document.getElementById('btn-close-yash-drawer')?.addEventListener('click', () => {
