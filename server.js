@@ -511,7 +511,7 @@ const server = http.createServer(async (req, res) => {
         const rawCount = body.franchiseCount === 0 || body.franchiseCount === '0' ? 0 : Number(body.franchiseCount ?? 0);
         const categoryId = String(body.categoryId || 'pokemon');
         const rawSquad = Number(body.squadSize || 0);
-        const squadSize = !isDuelCategory(categoryId) && rawSquad >= 1 && rawSquad <= 30 ? Math.floor(rawSquad) : 0;
+        const squadSize = !isDuelCategory(categoryId) && rawSquad >= 1 && rawSquad <= 100 ? Math.floor(rawSquad) : 0;
         const config = {
           categoryId,
           formatId: body.formatId || 'quick',

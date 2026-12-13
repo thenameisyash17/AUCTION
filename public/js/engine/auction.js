@@ -150,7 +150,7 @@ export function resolveAuctionFormat(formatId = 'quick', isDuel = false, squadSi
     };
   }
   const parsedSize = Number(squadSize) || 0;
-  if (parsedSize >= 1 && parsedSize <= 30) {
+  if (parsedSize >= 1 && parsedSize <= 100) {
     const cleanSize = Math.floor(parsedSize);
     return {
       ...base,
@@ -159,7 +159,7 @@ export function resolveAuctionFormat(formatId = 'quick', isDuel = false, squadSi
       maxLegendaries: Math.max(1, Math.round(cleanSize / 3)),
       startingPurse: Math.max(30, roundCr(cleanSize * 10)),
       potLimit: Math.max(8, Math.ceil(cleanSize * 2)),
-      name: `${cleanSize} per Team (${base.name})`,
+      name: `Custom ${cleanSize} / Team`,
     };
   }
   return base;

@@ -671,7 +671,7 @@ function renderLobby() {
                           </select>
                           ${
                             l.customSquadMode || (l.squadSize > 0 && ![3, 4, 5, 6, 8, 10, 12, 15, 20].includes(l.squadSize))
-                              ? `<input id="inp-squad-custom" class="input-text" type="number" min="1" max="30" style="width:92px;flex-shrink:0;font-family:var(--font-mono);" value="${l.squadSize > 0 ? l.squadSize : 12}" placeholder="1-30" />`
+                              ? `<input id="inp-squad-custom" class="input-text" type="number" min="1" max="100" style="width:92px;flex-shrink:0;font-family:var(--font-mono);" value="${l.squadSize > 0 ? l.squadSize : 12}" placeholder="N (1-100)" />`
                               : ''
                           }
                         </div>`
@@ -771,12 +771,13 @@ function renderLobby() {
             ${Object.values(FORMAT_PRESETS)
               .map(
                 (fmt) => {
-                  const customCount = cat.maxPlayersStrict === 2 ? 3 : (l.squadSize > 0 ? l.squadSize : 0);
+                  const isCustomFormat = cat.maxPlayersStrict !== 2 && (l.customSquadMode || l.squadSize > 0);
+                  const customCount = cat.maxPlayersStrict === 2 ? 3 : 0;
                   const slotText = customCount > 0 ? `${customCount} per team` : `${fmt.minSquad}–${fmt.maxSquad} slots`;
                   const purseAmt = customCount > 0 ? Math.max(30, customCount * 10) : fmt.startingPurse;
                   const capAmt = customCount > 0 ? Math.max(1, Math.round(customCount / 3)) : fmt.maxLegendaries;
                   return `
-              <button type="button" class="option-card ${l.formatId === fmt.id ? 'selected' : ''}" data-format="${fmt.id}">
+              <button type="button" class="option-card ${!isCustomFormat && l.formatId === fmt.id ? 'selected' : ''}" data-format="${fmt.id}">
                 <h4>${fmt.name}</h4>
                 <p>${slotText} · ${formatMoney(purseAmt)} · Max ${capAmt} ${escapeHtml(cat.capLabel)}</p>
               </button>
@@ -784,7 +785,28 @@ function renderLobby() {
                 }
               )
               .join('')}
+            ${
+              cat.maxPlayersStrict !== 2
+                ? (() => {
+                    const customActive = l.customSquadMode || l.squadSize > 0;
+                    const customN = l.squadSize > 0 ? l.squadSize : 12;
+                    return `
+              <button type="button" class="option-card ${customActive ? 'selected' : ''}" data-format="custom">
+                <h4>Custom (${customN} Slots)</h4>
+                <p>Any N characters/team · ${formatMoney(Math.max(30, customN * 10))} · Max ${Math.max(1, Math.round(customN / 3))} ${escapeHtml(cat.capLabel)}</p>
+              </button>`;
+                  })()
+                : ''
+            }
           </div>
+          ${
+            cat.maxPlayersStrict !== 2 && (l.customSquadMode || l.squadSize > 0)
+              ? `<div style="display:flex;align-items:center;gap:8px;margin:-4px 0 12px;">
+                  <label for="inp-format-custom" style="font-size:0.78rem;font-weight:700;color:var(--text-secondary);white-space:nowrap;">Custom Characters (N):</label>
+                  <input id="inp-format-custom" class="input-text" type="number" min="1" max="100" style="max-width:120px;font-family:var(--font-mono);" value="${l.squadSize > 0 ? l.squadSize : 12}" placeholder="Any N (1-100)" />
+                </div>`
+              : ''
+          }
 
           <div class="section-title"><span>Auction Mode</span></div>
           <div class="option-cards">
@@ -903,8 +925,17 @@ function renderLobby() {
   });
 
   document.getElementById('inp-squad-custom')?.addEventListener('input', (e) => {
-    const val = Math.max(1, Math.min(30, Math.floor(Number(e.target.value) || 1)));
+    const val = Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1)));
     appState.lobby.squadSize = val;
+    const fInp = document.getElementById('inp-format-custom');
+    if (fInp) fInp.value = String(val);
+  });
+
+  document.getElementById('inp-format-custom')?.addEventListener('input', (e) => {
+    const val = Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1)));
+    appState.lobby.squadSize = val;
+    const sInp = document.getElementById('inp-squad-custom');
+    if (sInp) sInp.value = String(val);
   });
 
   const selAiBots = document.getElementById('sel-ai-bots');
@@ -963,6 +994,17 @@ function renderLobby() {
 
   el.viewLobby.querySelectorAll('[data-format]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (btn.dataset.format === 'custom') {
+        appState.lobby.customSquadMode = true;
+        if (!appState.lobby.squadSize || appState.lobby.squadSize < 1) {
+          appState.lobby.squadSize = 12;
+        }
+        renderLobby();
+        document.getElementById('inp-format-custom')?.focus();
+        return;
+      }
+      appState.lobby.customSquadMode = false;
+      appState.lobby.squadSize = 0;
       appState.lobby.formatId = btn.dataset.format;
       renderLobby();
     });
