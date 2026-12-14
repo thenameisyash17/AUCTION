@@ -1,5 +1,5 @@
 import { FRANCHISES, POKEMON_POOL, POTS, ROLES, TYPE_COLORS, getArtworkUrl } from './pokemon.js';
-import { ANIME_DATA, BEN10_DATA, BILLIONAIRES_DATA, CARTOON_DATA, DC_DATA, MARVEL_DATA, PANINDIA_DATA, TFI_DATA } from './extraCategories.js';
+import { ANIME_DATA, BEN10_DATA, BILLIONAIRES_DATA, CARTOON_DATA, DC_DATA, IPL_DATA, MARVEL_DATA, PANINDIA_DATA, TFI_DATA } from './extraCategories.js';
 import { CATEGORY_IMAGES } from './categoryImages.js';
 
 export const BADGE_COLORS = {
@@ -116,6 +116,7 @@ export const CATEGORIES = [
   CARTOON_DATA,
   ANIME_DATA,
   BILLIONAIRES_DATA,
+  IPL_DATA,
 ];
 
 export function isDuelCategory(categoryId = 'pokemon') {

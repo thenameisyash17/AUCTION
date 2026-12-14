@@ -541,6 +541,27 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+let lastBackdropKey = '';
+function updateUniverseBackdrop(catId = 'pokemon') {
+  const host = document.getElementById('universe-backdrop');
+  if (!host) return;
+  const cat = getCategoryConfig(catId);
+  const key = `${cat.id}`;
+  if (lastBackdropKey === key) return;
+  lastBackdropKey = key;
+
+  const sampleItems = (cat.pool || []).slice(0, 6);
+  const tiles = sampleItems
+    .map((it) => {
+      const src = getItemArtwork(it, cat.id);
+      return `<div class="ub-tile" style="background-image:url('${escapeHtml(src)}')"></div>`;
+    })
+    .join('');
+  const accent = cat.franchises?.[0]?.color || '#2563EB';
+  const accent2 = cat.franchises?.[1]?.color || '#7C3AED';
+  host.innerHTML = `<div class="ub-grid">${tiles}</div><div class="ub-tint" style="background:radial-gradient(1100px 650px at 18% 12%, ${accent}55, transparent 62%), radial-gradient(950px 600px at 84% 18%, ${accent2}44, transparent 60%), linear-gradient(180deg, rgba(6,11,24,0.58) 0%, rgba(8,14,32,0.82) 100%)"></div>`;
+}
+
 function switchView(nextView) {
   appState.view = nextView;
   el.viewLobby.classList.toggle('hidden', nextView !== 'LOBBY');
@@ -563,6 +584,11 @@ function switchView(nextView) {
 }
 
 function renderTopbarStatus() {
+  const activeCatId =
+    appState.view === 'LOBBY'
+      ? (appState.playMode === 'join' ? (appState.lobby.joinCategoryId || appState.lobby.categoryId) : appState.lobby.categoryId)
+      : (appState.auction?.rules?.categoryId || appState.quiz?.categoryId || appState.room?.config?.categoryId || appState.lobby.categoryId);
+  updateUniverseBackdrop(activeCatId);
   if (appState.view === 'LOBBY') {
     el.topbarStatus.innerHTML = '';
     return;
@@ -595,6 +621,7 @@ function renderLobby() {
   const l = appState.lobby;
   const activeCatId = appState.playMode === 'join' ? (l.joinCategoryId || l.categoryId) : l.categoryId;
   const cat = getCategoryConfig(activeCatId);
+  updateUniverseBackdrop(activeCatId);
   const franchises = cat.franchises;
   if (!franchises.some((f) => f.id === l.franchiseId)) {
     l.franchiseId = franchises[0].id;
@@ -611,7 +638,7 @@ function renderLobby() {
 
   el.viewLobby.innerHTML = `
     <div class="lobby-hero">
-      <div class="lobby-kicker">Premier Franchise Auction</div>
+      <div class="lobby-kicker">YASH · Multiverse Draft</div>
       <h1>Build Your Dream ${escapeHtml(cat.name)} Franchise</h1>
       <p>Clean, fast mock auction room — manage your ₹ purse, balance roles & ${escapeHtml(cat.capLabel)} caps, bid against smart AI or friends, and simulate the League Championship.</p>
     </div>
@@ -1102,6 +1129,7 @@ async function handleLobbySubmit() {
   }
   const activeCatId = appState.playMode === 'join' ? (l.joinCategoryId || l.categoryId) : l.categoryId;
   const cat = getCategoryConfig(activeCatId);
+  updateUniverseBackdrop(activeCatId);
   const selectedBase = cat.franchises.find((f) => f.id === l.franchiseId) || cat.franchises[0];
   const emblemMap = ensureLobbyFranchiseEmblems(cat.id);
   const franchiseName = (l.franchiseName || '').trim().slice(0, 28) || selectedBase.name;

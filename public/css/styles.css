@@ -2882,3 +2882,201 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================================
+   LIQUID GLASS UI + CATEGORY BACKDROP + 3D GLASS BUTTONS
+   ========================================================= */
+.universe-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: #070C1B;
+}
+
+.universe-backdrop .ub-grid {
+  position: absolute;
+  inset: -40px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 14px;
+  filter: blur(22px) saturate(135%) brightness(0.68);
+  transform: scale(1.08);
+  transition: opacity 0.45s ease;
+}
+
+.universe-backdrop .ub-tile {
+  background-size: cover;
+  background-position: center top;
+  border-radius: 22px;
+  opacity: 0.92;
+}
+
+.universe-backdrop .ub-tint {
+  position: absolute;
+  inset: 0;
+}
+
+.topbar,
+.main-shell,
+.modal-backdrop {
+  position: relative;
+  z-index: 2;
+}
+
+.topbar {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.72), rgba(30, 41, 59, 0.62)) !important;
+  backdrop-filter: blur(22px) saturate(170%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(170%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 30px rgba(2, 6, 23, 0.38) !important;
+}
+
+.brand-sub {
+  letter-spacing: 0.16em;
+  font-weight: 800;
+  color: #FBBF24;
+  text-shadow: 0 1px 8px rgba(251, 191, 36, 0.35);
+}
+
+/* Liquid Glass Frosted Containers */
+.lobby-card,
+.panel,
+.stage-card,
+.bid-controls,
+.modal {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.86), rgba(248, 250, 252, 0.76)) !important;
+  backdrop-filter: blur(22px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(175%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.62) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06),
+    0 16px 40px rgba(2, 6, 23, 0.32) !important;
+}
+
+/* 3D Glassmorphism Buttons Across Topbar, Lobby, Auction & Quiz */
+.btn-header,
+.btn-primary,
+.btn-secondary,
+.btn-jump,
+.btn-pass,
+.btn-sell,
+.playmode-tab,
+.mode-pill,
+.pool-filter-btn,
+.tab-btn,
+.option-card,
+.quiz-opt-btn {
+  position: relative;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, filter 0.15s ease, background 0.15s ease !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+
+.btn-header {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.38), 0 4px 0 rgba(2, 6, 23, 0.45), 0 8px 16px rgba(2, 6, 23, 0.3) !important;
+}
+
+.btn-header:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.12);
+}
+
+.btn-header:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 0 rgba(2, 6, 23, 0.45) !important;
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.96), rgba(29, 78, 216, 0.96)) !important;
+  border: 1px solid rgba(191, 219, 254, 0.55) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 4px 0 #1E40AF, 0 10px 22px rgba(29, 78, 216, 0.35) !important;
+}
+
+.btn-primary:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 1px 0 #1E40AF !important;
+}
+
+.btn-secondary,
+.mode-pill,
+.pool-filter-btn,
+.quiz-opt-btn {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(226, 232, 240, 0.72)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9), 0 3px 0 rgba(148, 163, 184, 0.65), 0 6px 14px rgba(15, 23, 42, 0.12) !important;
+}
+
+.btn-jump {
+  background: linear-gradient(180deg, rgba(219, 234, 254, 0.92), rgba(191, 219, 254, 0.85)) !important;
+  border: 1px solid rgba(191, 219, 254, 0.9) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.85), 0 4px 0 #93C5FD, 0 8px 16px rgba(37, 99, 235, 0.2) !important;
+}
+
+.btn-pass {
+  background: linear-gradient(180deg, rgba(254, 226, 226, 0.94), rgba(254, 202, 202, 0.88)) !important;
+  border: 1px solid rgba(254, 202, 202, 0.85) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.8), 0 4px 0 #FCA5A5, 0 8px 16px rgba(220, 38, 38, 0.18) !important;
+}
+
+.btn-sell {
+  background: linear-gradient(180deg, rgba(254, 243, 199, 0.94), rgba(253, 230, 138, 0.88)) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.85), 0 3px 0 #F59E0B, 0 6px 12px rgba(217, 119, 6, 0.2) !important;
+}
+
+.option-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.86), rgba(241, 245, 249, 0.72)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9), 0 3px 0 rgba(148, 163, 184, 0.45), 0 6px 14px rgba(15, 23, 42, 0.1) !important;
+}
+
+.option-card:hover {
+  transform: translateY(-2px);
+}
+
+.option-card.selected,
+.mode-pill.active,
+.pool-filter-btn.active {
+  background: linear-gradient(180deg, rgba(239, 246, 255, 0.96), rgba(219, 234, 254, 0.9)) !important;
+  border-color: rgba(59, 130, 246, 0.85) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.95), 0 3px 0 #2563EB, 0 8px 18px rgba(37, 99, 235, 0.25) !important;
+}
+
+.btn-secondary:hover:not(:disabled),
+.btn-jump:hover:not(:disabled),
+.btn-pass:hover:not(:disabled),
+.btn-sell:hover:not(:disabled),
+.mode-pill:hover,
+.pool-filter-btn:hover,
+.quiz-opt-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.btn-secondary:active:not(:disabled),
+.btn-jump:active:not(:disabled),
+.btn-pass:active:not(:disabled),
+.btn-sell:active:not(:disabled),
+.mode-pill:active,
+.pool-filter-btn:active,
+.option-card:active,
+.quiz-opt-btn:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+@media (max-width: 700px) {
+  .universe-backdrop .ub-grid {
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    filter: blur(18px) saturate(130%) brightness(0.66);
+  }
+}
