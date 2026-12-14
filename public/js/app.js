@@ -550,7 +550,9 @@ function updateUniverseBackdrop(catId = 'pokemon') {
   if (lastBackdropKey === key) return;
   lastBackdropKey = key;
 
-  const sampleItems = (cat.pool || []).slice(0, 6);
+  const sampleItems = [...(cat.pool || [])]
+    .sort((a, b) => (b.ovr || 0) - (a.ovr || 0))
+    .slice(0, 8);
   const tiles = sampleItems
     .map((it) => {
       const src = getItemArtwork(it, cat.id);
@@ -559,7 +561,7 @@ function updateUniverseBackdrop(catId = 'pokemon') {
     .join('');
   const accent = cat.franchises?.[0]?.color || '#2563EB';
   const accent2 = cat.franchises?.[1]?.color || '#7C3AED';
-  host.innerHTML = `<div class="ub-grid">${tiles}</div><div class="ub-tint" style="background:radial-gradient(1100px 650px at 18% 12%, ${accent}55, transparent 62%), radial-gradient(950px 600px at 84% 18%, ${accent2}44, transparent 60%), linear-gradient(180deg, rgba(6,11,24,0.58) 0%, rgba(8,14,32,0.82) 100%)"></div>`;
+  host.innerHTML = `<div class="ub-grid">${tiles}</div><div class="ub-tint" style="background:radial-gradient(1100px 650px at 18% 12%, ${accent}44, transparent 62%), radial-gradient(950px 600px at 84% 18%, ${accent2}38, transparent 60%), linear-gradient(180deg, rgba(6,11,24,0.22) 0%, rgba(8,14,32,0.44) 100%)"></div>`;
 }
 
 function switchView(nextView) {
@@ -766,7 +768,7 @@ function renderLobby() {
           <div class="field-group" style="flex:1;min-width:0;">
             <label for="inp-franchise-name">
               Modify Franchise Name
-              ${selectedEmblemItem ? `<span class="emblem-caption">· ${escapeHtml(selectedEmblemItem.name)} (OVR ${selectedEmblemItem.ovr})</span>` : ''}
+              ${selectedEmblemItem ? `<span class="emblem-caption">· ${escapeHtml(selectedEmblemItem.name)}${isYashAdmin() ? ` (OVR ${selectedEmblemItem.ovr})` : ''}</span>` : ''}
             </label>
             <input id="inp-franchise-name" class="input-text" maxlength="28" value="${escapeHtml(l.franchiseName)}" placeholder="${escapeHtml(selectedBase.name)}" />
           </div>
@@ -1606,7 +1608,7 @@ function renderPersonalWinRateBanner() {
   el.personalWinrateBanner.innerHTML = `
     <div style="display:flex;align-items:center;gap:8px;min-width:0;">
       ${myTeam ? renderTeamBadgeHtml(myTeam, catId, 24) : ''}
-      <span>🎯 <strong>Only You Can See This:</strong> Signed <strong>${escapeHtml(p.monName)}</strong> (${formatMoney(p.pricePaid)}) · Your Win Rate: <strong style="font-family:var(--font-mono);color:#15803D;">${p.winProb}%</strong> (Rank #${p.rank})</span>
+      <span>🎯 <strong>Signed:</strong> <strong>${escapeHtml(p.monName)}</strong> (${formatMoney(p.pricePaid)})${isYashAdmin() ? ` · Your Win Rate: <strong style="font-family:var(--font-mono);color:#4ADE80;">${p.winProb}%</strong> (Rank #${p.rank})` : ''}</span>
     </div>
     <span class="personal-winrate-timer">${secLeft}s</span>
   `;
