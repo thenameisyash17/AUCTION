@@ -101,7 +101,7 @@ function isYashAdmin() {
   const teamOwner = appState.auction?.teams?.find((t) => t.id === appState.myTeamId)?.ownerName || '';
   const lobbyName = appState.lobby?.playerName || '';
   return [mpName, teamOwner, lobbyName].some(
-    (n) => String(n || '').trim().toLowerCase() === 'yash'
+    (n) => ['yash', 'ash'].includes(String(n || '').trim().toLowerCase())
   );
 }
 
@@ -584,6 +584,7 @@ function switchView(nextView) {
 }
 
 function renderTopbarStatus() {
+  el.btnPowerRates?.classList.toggle('hidden', !isYashAdmin());
   const activeCatId =
     appState.view === 'LOBBY'
       ? (appState.playMode === 'join' ? (appState.lobby.joinCategoryId || appState.lobby.categoryId) : appState.lobby.categoryId)
@@ -2138,7 +2139,7 @@ function renderAuctionFull() {
           : '<span class="up-next-chip">Final Lots</span>'
       }
       <button id="btn-view-upcoming" class="btn-pot-pill" type="button">⏳ Upcoming (${st.queue.length})</button>
-      <button id="btn-view-rates" class="btn-pot-pill" type="button">⚡ Power Rates</button>
+      ${isYashAdmin() ? `<button id="btn-view-rates" class="btn-pot-pill" type="button">⚡ Power Rates</button>` : ''}
     </div>
   `;
 
@@ -2183,10 +2184,14 @@ function renderAuctionFull() {
           </div>
         </div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;">
-          <div class="ovr-badge">
+          ${
+            isYashAdmin()
+              ? `<div class="ovr-badge">
             <span class="ovr-num">${mon.ovr}</span>
             <span class="ovr-lbl">OVR · ${mon.bst}</span>
-          </div>
+          </div>`
+              : ''
+          }
           <div class="mon-card-actions">
             <button id="btn-mon-details" class="btn-details-pill" style="margin-top:0;" type="button">Full Details</button>
             <div class="react-anchor">
@@ -2464,10 +2469,10 @@ function renderRightPanel() {
             ${renderTeamBadgeHtml(myTeam, st.rules.categoryId || 'pokemon', 26)}
             <strong style="font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(myTeam.name)} Squad</strong>
           </div>
-          <span class="badge-muted" style="color:var(--blue);background:var(--blue-soft);">Power ${analysis.powerScore}</span>
+          ${isYashAdmin() ? `<span class="badge-muted" style="color:var(--blue);background:var(--blue-soft);">Power ${analysis.powerScore}</span>` : ''}
         </div>
         <div class="synergy-metrics">
-          <div class="metric-mini"><strong>${analysis.avgOvr || '--'}</strong><span>Avg OVR</span></div>
+          ${isYashAdmin() ? `<div class="metric-mini"><strong>${analysis.avgOvr || '--'}</strong><span>Avg OVR</span></div>` : `<div class="metric-mini"><strong>${myTeam.squad.length}</strong><span>Signed</span></div>`}
           <div class="metric-mini"><strong>${analysis.offensiveCoverageCount}/18</strong><span>Synergy</span></div>
           <div class="metric-mini"><strong>${myTeam.squad.length}/${st.rules.minSquad}</strong><span>Min Squad</span></div>
         </div>
@@ -2495,7 +2500,7 @@ function renderRightPanel() {
                   <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
                   <div>
                     <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''} ${mon.isLegendary ? '★' : ''}</div>
-                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role} · OVR ${mon.ovr}</div>
+                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role}${isYashAdmin() ? ` · OVR ${mon.ovr}` : ''}</div>
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -2549,7 +2554,7 @@ function renderRightPanel() {
             ${renderTeamBadgeHtml(target, st.rules.categoryId || 'pokemon', 24)}
             <span>Manager: <strong>${escapeHtml(target.ownerName)}</strong></span>
           </span>
-          <span>Power: <strong style="color:var(--blue)">${analysis.powerScore}</strong></span>
+          <span>${isYashAdmin() ? `Power: <strong style="color:var(--blue)">${analysis.powerScore}</strong>` : `Signed: <strong>${target.squad.length}</strong>`}</span>
         </div>
       </div>
       <div class="squad-mini-list">
@@ -2563,7 +2568,7 @@ function renderRightPanel() {
                   <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
                   <div>
                     <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''}</div>
-                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role} · OVR ${mon.ovr}</div>
+                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role}${isYashAdmin() ? ` · OVR ${mon.ovr}` : ''}</div>
                   </div>
                 </div>
                 <div class="squad-mon-price">${formatMoney(mon.pricePaid)}</div>
@@ -2688,32 +2693,54 @@ function renderFinale() {
     marginBadge = rateMargin > 0
       ? `Won by +${rateMargin}% Win Odds (+${scoreMargin} Power ahead of #2 ${runnerUp.team.short})`
       : `+${scoreMargin} Power ahead of #2 ${runnerUp.team.short}`;
-    const cTopStar = [...(champ?.squad || [])].sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+    const cStars = [...(champ?.squad || [])].sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
+    const cTopStar = cStars[0];
     const rTopStar = [...(runnerUp.team.squad || [])].sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
-    winReasonText = `${champ.name} beat ${runnerUp.team.name} with Total Power ${topWin.analysis.powerScore} vs ${runnerUp.analysis.powerScore}${cTopStar ? `, led by ${cTopStar.name} (${computeCharacterPowerRate(cTopStar, maxPoolOvr)}% power rate)` : ''}${rTopStar ? ` vs ${rTopStar.name} (${computeCharacterPowerRate(rTopStar, maxPoolOvr)}%)` : ''}.`;
+    winReasonText = `${champ.name} beat #2 ${runnerUp.team.name} because they built a stronger squad (${topWin.analysis.powerScore} vs ${runnerUp.analysis.powerScore} Power)${cTopStar ? `, mainly led by match-winner ${cTopStar.name}` : ''}${rTopStar ? ` outscoring ${rTopStar.name}` : ''}.`;
   }
 
+  const mvpHeroes = [...(champ?.squad || [])].sort((a, b) => (b.ovr || 0) - (a.ovr || 0)).slice(0, 3);
   recordSeasonHistory(st, topWin);
   const seasonList = getSeasonHistory();
 
   el.viewFinale.innerHTML = `
     <div class="finale-banner finale-banner-clean">
       <div class="finale-hero-top">
-        <div class="lobby-kicker">🏆 Official Result — ${escapeHtml(st.rules.categoryName || 'Auction')}</div>
+        <div class="lobby-kicker">🏆 Official Winner — ${escapeHtml(st.rules.categoryName || 'Auction')}</div>
         <button id="btn-new-auction" class="btn-primary" style="padding:9px 18px;font-size:0.86rem;" type="button">🔄 Play Again</button>
       </div>
       ${champ ? `<div style="display:flex;justify-content:center;margin:10px 0 8px;">${renderTeamBadgeHtml(champ, catId, 66)}</div>` : ''}
       <h1 style="color:${champ?.color || '#0F172A'}">${escapeHtml(champ?.name || 'League Champion')} ${champRate > 0 ? `(${champRate}% Win Odds)` : ''}</h1>
       <div class="finale-margin-pill">${escapeHtml(marginBadge)}</div>
       <p class="finale-reason-copy">${escapeHtml(winReasonText)}</p>
-      <p style="color:var(--text-muted);font-size:0.82rem;margin-top:6px;">
+      ${
+        mvpHeroes.length > 0
+          ? `<div style="margin-top:12px;">
+              <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#1D4ED8;">🌟 Main Characters Who Won This Auction</div>
+              <div class="finale-mvp-strip">
+                ${mvpHeroes
+                  .map(
+                    (h, idx) => `<div class="finale-mvp-chip">
+                  <img ${buildImgAttrs(h, catId)} alt="${escapeHtml(h.name)}" />
+                  <div style="text-align:left;">
+                    <div style="font-size:0.82rem;font-weight:800;color:#0F172A;">${idx === 0 ? '👑 MVP · ' : ''}${escapeHtml(h.name)}</div>
+                    <div style="font-size:0.71rem;color:#475569;">${escapeHtml(h.role)} · ${computeCharacterPowerRate(h, maxPoolOvr)}% Power</div>
+                  </div>
+                </div>`
+                  )
+                  .join('')}
+              </div>
+            </div>`
+          : ''
+      }
+      <p style="color:var(--text-muted);font-size:0.82rem;margin-top:8px;">
         Manager: <strong>${escapeHtml(champ?.ownerName || '')}</strong> · ${champ?.squad.length || 0} characters signed · Purse Left: ${formatMoney(champ?.purse || 0)}
       </p>
 
       <div class="finale-explain-strip">
-        <div class="finale-explain-pill"><strong>1. Real Power Rate (60%)</strong><span>Top heroes like Thor (100%) outweigh low-tier units</span></div>
-        <div class="finale-explain-pill"><strong>2. Team Synergy (25%)</strong><span>Balanced Attack, Tank &amp; Support roles add points</span></div>
-        <div class="finale-explain-pill"><strong>3. Star Depth (15%)</strong><span>Match-winners lift head-to-head playoff odds</span></div>
+        <div class="finale-explain-pill"><strong>1. Top Stars Strength (60%)</strong><span>${mvpHeroes[0] ? `${escapeHtml(mvpHeroes[0].name)} (${computeCharacterPowerRate(mvpHeroes[0], maxPoolOvr)}%)` : 'Big stars'} carried the highest team score</span></div>
+        <div class="finale-explain-pill"><strong>2. Role Balance Bonus (25%)</strong><span>Covering ${champEntry?.analysis?.rolesCovered?.length || 0} key roles adds bonus points</span></div>
+        <div class="finale-explain-pill"><strong>3. Why #1 Beat #2 (15%)</strong><span>${runnerUp ? `${escapeHtml(champ?.short || '')} scored ${champEntry?.analysis?.powerScore || 0} vs ${runnerUp.team.short} ${runnerUp.analysis.powerScore}` : 'Clear points lead'}</span></div>
       </div>
     </div>
 
@@ -2986,7 +3013,7 @@ function openDetailsModal(mon, categoryId = 'pokemon', opts = {}) {
           ${mon.isLegendary ? `<span class="legend-pill">★ ${escapeHtml((rules.capLabel || 'LEGEND').toUpperCase())}</span>` : ''}
         </div>
         <div style="font-size:0.84rem;color:var(--text-secondary);">
-          <strong>OVR ${mon.ovr}</strong> (Total ${mon.bst}) · Base: <strong>${formatMoney(mon.basePrice)}</strong>
+          ${isYashAdmin() ? `<strong>OVR ${mon.ovr}</strong> (Total ${mon.bst}) · ` : ''}Base: <strong>${formatMoney(mon.basePrice)}</strong>
           ${opts.statusLabel ? ` · <span style="color:var(--blue);font-weight:700;">${escapeHtml(opts.statusLabel)}</span>` : ''}
         </div>
       </div>
@@ -3106,8 +3133,12 @@ function buildPoolCatalog() {
 
 function renderPoolModalBody() {
   const { cat, items, upcomingItems, inAuction } = buildPoolCatalog();
+  const showPower = isYashAdmin();
+  if (!showPower && appState.poolFilter === 'rates') {
+    appState.poolFilter = 'all';
+  }
   const q = appState.poolSearch.trim().toLowerCase();
-  const isRatesMode = appState.poolFilter === 'rates';
+  const isRatesMode = showPower && appState.poolFilter === 'rates';
   const isUpcomingMode = appState.poolFilter === 'upcoming' && inAuction;
 
   const sourceList = isUpcomingMode ? upcomingItems : items;
@@ -3135,7 +3166,7 @@ function renderPoolModalBody() {
       <input id="inp-pool-search" class="input-text" placeholder="Search name, role, trait, region..." value="${escapeHtml(appState.poolSearch)}" />
       <div class="pool-filters">
         <button class="pool-filter-btn ${appState.poolFilter === 'all' ? 'active' : ''}" data-pfilter="all" type="button">All (${items.length})</button>
-        <button class="pool-filter-btn ${appState.poolFilter === 'rates' ? 'active' : ''}" data-pfilter="rates" type="button">⚡ Power Rates</button>
+        ${showPower ? `<button class="pool-filter-btn ${appState.poolFilter === 'rates' ? 'active' : ''}" data-pfilter="rates" type="button">⚡ Power Rates</button>` : ''}
         ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'upcoming' ? 'active' : ''}" data-pfilter="upcoming" type="button">⏳ Upcoming (${upcomingItems.length})</button>` : ''}
         <button class="pool-filter-btn ${appState.poolFilter === 'avail' ? 'active' : ''}" data-pfilter="avail" type="button">Available</button>
         ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'sold' ? 'active' : ''}" data-pfilter="sold" type="button">Sold</button>` : ''}
@@ -3158,9 +3189,9 @@ function renderPoolModalBody() {
           <div style="min-width:0;width:100%;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
               <span style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(entry.mon.name)} ${entry.mon.isLegendary ? '★' : ''}</span>
-              <strong style="font-family:var(--font-mono);font-size:0.74rem;color:${barColor};flex-shrink:0;">${entry.powerRate}%</strong>
+              ${showPower ? `<strong style="font-family:var(--font-mono);font-size:0.74rem;color:${barColor};flex-shrink:0;">${entry.powerRate}%</strong>` : ''}
             </div>
-            <div style="font-size:0.71rem;color:var(--text-muted);">${escapeHtml(entry.mon.role)} · OVR ${entry.mon.ovr}</div>
+            <div style="font-size:0.71rem;color:var(--text-muted);">${escapeHtml(entry.mon.role)}${showPower ? ` · OVR ${entry.mon.ovr}` : ` · ${formatMoney(entry.mon.basePrice)}`}</div>
             ${
               isRatesMode
                 ? `<div class="rate-bar-track"><div class="rate-bar-fill" style="width:${entry.powerRate}%;background:${barColor};"></div></div>`
@@ -3199,7 +3230,7 @@ function renderPoolModalBody() {
   el.poolModalBody.querySelectorAll('[data-pool-dex]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = sourceList.find((it) => it.mon.dex === Number(btn.dataset.poolDex));
-      if (target) openDetailsModal(target.mon, cat.id, { statusLabel: `${target.label} · Power Rate ${target.powerRate}%` });
+      if (target) openDetailsModal(target.mon, cat.id, { statusLabel: showPower ? `${target.label} · Power Rate ${target.powerRate}%` : target.label });
     });
   });
 }

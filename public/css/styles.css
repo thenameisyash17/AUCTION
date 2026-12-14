@@ -2919,19 +2919,54 @@ kbd {
   inset: 0;
 }
 
-.topbar,
-.main-shell,
-.modal-backdrop {
+.main-shell {
   position: relative;
   z-index: 2;
 }
 
 .topbar {
+  position: sticky !important;
+  top: 0;
+  z-index: 95 !important;
   background: linear-gradient(135deg, rgba(15, 23, 42, 0.72), rgba(30, 41, 59, 0.62)) !important;
   backdrop-filter: blur(22px) saturate(170%) !important;
   -webkit-backdrop-filter: blur(22px) saturate(170%) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.18) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 30px rgba(2, 6, 23, 0.38) !important;
+}
+
+.modal-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 150 !important;
+}
+
+.finale-mvp-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 14px auto 6px;
+}
+
+.finale-mvp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+.finale-mvp-chip img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  background: #F1F5F9;
 }
 
 .brand-sub {
