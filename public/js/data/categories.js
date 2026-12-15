@@ -183,21 +183,41 @@ export function getItemArtwork(item, categoryId = 'pokemon', shiny = false) {
   return direct;
 }
 
+export function getUnknownProfileSvg(label = 'Unknown Challenger') {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+    <rect width="120" height="120" rx="16" fill="#18181F"/>
+    <circle cx="60" cy="44" r="21" fill="#3F3F46" stroke="#A1A1AA" stroke-width="2.5"/>
+    <path d="M22 104 C22 79 40 68 60 68 C80 68 98 79 98 104" fill="#3F3F46" stroke="#A1A1AA" stroke-width="2.5"/>
+    <text x="60" y="51" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="22" fill="#F4F4F5">?</text>
+  </svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 export function getPowerfulPoolItems(categoryId = 'pokemon') {
   const cat = getCategoryConfig(categoryId);
   const sorted = [...cat.pool].sort((a, b) => (b.ovr || 0) - (a.ovr || 0));
-  const elite = sorted.filter((p) => p.ovr >= 92 || p.isLegendary).slice(0, 20);
-  return elite.length >= 8 ? elite : sorted.slice(0, Math.min(16, sorted.length));
+  const elite = sorted.filter((p) => p.ovr >= 92 || p.isLegendary).slice(0, 24);
+  return elite.length >= 8 ? elite : sorted.slice(0, Math.min(20, sorted.length));
 }
 
 export function pickRandomPowerfulEmblem(categoryId = 'pokemon', excludeDexSet = null) {
+  const cat = getCategoryConfig(categoryId);
   const candidates = getPowerfulPoolItems(categoryId);
-  const available = excludeDexSet
+  const availElite = excludeDexSet
     ? candidates.filter((p) => !excludeDexSet.has(p.dex))
     : candidates;
-  const source = available.length > 0 ? available : candidates;
-  const pick = source[Math.floor(Math.random() * source.length)];
-  return pick ? pick.dex : null;
+  if (availElite.length > 0) {
+    const pick = availElite[Math.floor(Math.random() * availElite.length)];
+    return pick ? pick.dex : null;
+  }
+  const availAny = excludeDexSet
+    ? (cat.pool || []).filter((p) => !excludeDexSet.has(p.dex))
+    : (cat.pool || []);
+  if (availAny.length > 0) {
+    const pick = availAny[Math.floor(Math.random() * availAny.length)];
+    return pick ? pick.dex : null;
+  }
+  return null;
 }
 
 export function deriveFranchiseShort(name, fallbackShort = 'FRM') {

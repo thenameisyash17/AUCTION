@@ -79,22 +79,25 @@ export class MultiplayerClient {
       }
     };
 
-    // Mobile cellular stall-recovery poll if SSE stream lags > 2.5s
+    // Battery-friendly stall-recovery check (skips when tab hidden)
     this._stallPoll = setInterval(async () => {
-      if (!this.code || !this.playerId) return;
-      if (Date.now() - (this._lastMessageAt || 0) > 2500) {
+      if (!this.code || !this.playerId || document.hidden) return;
+      if (Date.now() - (this._lastMessageAt || 0) > 4800) {
         try {
           const room = await this.fetchRoom(this.code);
           this._lastMessageAt = Date.now();
           if (this.onUpdate) this.onUpdate(room);
         } catch {}
       }
-    }, 2200);
+    }, 5000);
 
     if (!this._visibilityBound && typeof document !== 'undefined') {
       this._visibilityBound = true;
       document.addEventListener('visibilitychange', async () => {
         if (document.visibilityState === 'visible' && this.code && this.playerId) {
+          if (!this.eventSource || this.eventSource.readyState === 2) {
+            this.connectStream();
+          }
           try {
             const room = await this.fetchRoom(this.code);
             this._lastMessageAt = Date.now();

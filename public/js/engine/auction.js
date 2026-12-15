@@ -166,14 +166,14 @@ export function resolveAuctionFormat(formatId = 'quick', isDuel = false, squadSi
 }
 
 export function buildAuctionQueue(formatOrId, retainedDexSet = new Set(), categoryId = 'pokemon') {
-  const format = typeof formatOrId === 'object' && formatOrId ? formatOrId : (FORMAT_PRESETS[formatOrId] || FORMAT_PRESETS.quick);
   const cat = getCategoryConfig(categoryId);
   const queue = [];
+  const seenDex = new Set(retainedDexSet);
 
   for (const pot of cat.pots) {
-    const inPot = cat.pool.filter((p) => p.pot === pot.id && !retainedDexSet.has(p.dex));
-    const sampled = shuffle(inPot).slice(0, format.potLimit);
-    for (const mon of sampled) {
+    const inPot = cat.pool.filter((p) => p.pot === pot.id && !seenDex.has(p.dex));
+    for (const mon of shuffle(inPot)) {
+      seenDex.add(mon.dex);
       const isShiny = Math.random() < 0.085;
       const basePrice = isShiny ? roundCr(mon.basePrice * 1.25) : mon.basePrice;
       queue.push({
@@ -185,6 +185,20 @@ export function buildAuctionQueue(formatOrId, retainedDexSet = new Set(), catego
         isAccelerated: false,
       });
     }
+  }
+  for (const mon of shuffle(cat.pool)) {
+    if (seenDex.has(mon.dex)) continue;
+    seenDex.add(mon.dex);
+    const isShiny = Math.random() < 0.085;
+    const basePrice = isShiny ? roundCr(mon.basePrice * 1.25) : mon.basePrice;
+    queue.push({
+      lotId: `${mon.pot || 'pool'}-${mon.dex}`,
+      potId: mon.pot || 'pool',
+      potName: mon.pot || 'Reserve Pool',
+      pokemon: { ...mon, shiny: isShiny },
+      basePrice,
+      isAccelerated: false,
+    });
   }
   return shuffle(queue);
 }
@@ -204,7 +218,7 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
   const targetHumanId = humanFranchiseId && franchises.some((f) => f.id === humanFranchiseId) ? humanFranchiseId : franchises[0].id;
   const requestedCount = isDuel ? 2 : (Number(franchiseCount) || 0);
 
-  // Build slot descriptors supporting ANY N human players + optional AI fill
+  // Build slot descriptors supporting ANY N human players + optional AI fill (no duplicate franchises or icons)
   const slotDefs = [];
   if (Array.isArray(multiplayerPlayers) && multiplayerPlayers.length > 0) {
     multiplayerPlayers.forEach((mp, idx) => {
@@ -214,44 +228,76 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
         mp,
         slotId: mp.teamId || mp.franchiseId || `p-${idx + 1}`,
         color: idx < franchises.length ? base.color : EXTRA_FRANCHISE_COLORS[idx % EXTRA_FRANCHISE_COLORS.length],
+        isOverflow: Boolean(mp.isUnknownProfile) || String(mp.teamId || '').startsWith('mystery-'),
       });
     });
     if (includeAi) {
       const desiredTotal = requestedCount > 0 ? Math.max(slotDefs.length, requestedCount) : Math.max(slotDefs.length, 4);
       const usedBaseIds = new Set(slotDefs.map((s) => s.base.id));
       const unusedBases = franchises.filter((f) => !usedBaseIds.has(f.id));
-      let aiSeq = 1;
+      let mysterySeq = 1;
       while (slotDefs.length < desiredTotal) {
-        const nextBase = unusedBases.shift() || franchises[(slotDefs.length) % franchises.length];
-        const aiId = usedBaseIds.has(nextBase.id) ? `${nextBase.id}-ai-${aiSeq++}` : nextBase.id;
-        usedBaseIds.add(aiId);
-        slotDefs.push({
-          base: {
-            ...nextBase,
-            name: unusedBases.length === 0 && aiSeq > 1 ? `${nextBase.name} AI ${aiSeq - 1}` : nextBase.name,
-          },
-          mp: null,
-          slotId: aiId,
-          color: slotDefs.length < franchises.length ? nextBase.color : EXTRA_FRANCHISE_COLORS[slotDefs.length % EXTRA_FRANCHISE_COLORS.length],
-        });
+        const nextBase = unusedBases.shift();
+        if (nextBase) {
+          usedBaseIds.add(nextBase.id);
+          slotDefs.push({
+            base: nextBase,
+            mp: null,
+            slotId: nextBase.id,
+            color: nextBase.color,
+            isOverflow: false,
+          });
+        } else {
+          const seq = mysterySeq++;
+          slotDefs.push({
+            base: {
+              ...franchises[slotDefs.length % franchises.length],
+              id: `mystery-${seq}`,
+              name: `Unknown Challenger ${seq}`,
+              short: `UC${seq}`,
+              aiManager: `Mystery AI ${seq}`,
+            },
+            mp: null,
+            slotId: `mystery-${seq}`,
+            color: EXTRA_FRANCHISE_COLORS[slotDefs.length % EXTRA_FRANCHISE_COLORS.length],
+            isOverflow: true,
+          });
+        }
       }
     }
   } else {
     const humanBase = franchises.find((f) => f.id === targetHumanId) || franchises[0];
-    slotDefs.push({ base: humanBase, mp: null, slotId: humanBase.id, color: humanBase.color, isSoloHuman: true });
+    slotDefs.push({ base: humanBase, mp: null, slotId: humanBase.id, color: humanBase.color, isSoloHuman: true, isOverflow: false });
     if (includeAi) {
       const desiredTotal = Math.max(2, requestedCount || 6);
       const others = franchises.filter((f) => f.id !== humanBase.id);
-      let extraIdx = 1;
+      let mysterySeq = 1;
       while (slotDefs.length < desiredTotal) {
-        const nextBase = others.shift() || franchises[slotDefs.length % franchises.length];
-        const duplicate = slotDefs.some((s) => s.slotId === nextBase.id);
-        slotDefs.push({
-          base: duplicate ? { ...nextBase, name: `${nextBase.name} #${++extraIdx}` } : nextBase,
-          mp: null,
-          slotId: duplicate ? `${nextBase.id}-ai-${extraIdx}` : nextBase.id,
-          color: slotDefs.length < franchises.length ? nextBase.color : EXTRA_FRANCHISE_COLORS[slotDefs.length % EXTRA_FRANCHISE_COLORS.length],
-        });
+        const nextBase = others.shift();
+        if (nextBase) {
+          slotDefs.push({
+            base: nextBase,
+            mp: null,
+            slotId: nextBase.id,
+            color: nextBase.color,
+            isOverflow: false,
+          });
+        } else {
+          const seq = mysterySeq++;
+          slotDefs.push({
+            base: {
+              ...franchises[slotDefs.length % franchises.length],
+              id: `mystery-${seq}`,
+              name: `Unknown Challenger ${seq}`,
+              short: `UC${seq}`,
+              aiManager: `Mystery AI ${seq}`,
+            },
+            mp: null,
+            slotId: `mystery-${seq}`,
+            color: EXTRA_FRANCHISE_COLORS[slotDefs.length % EXTRA_FRANCHISE_COLORS.length],
+            isOverflow: true,
+          });
+        }
       }
     }
   }
@@ -259,10 +305,10 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
   const retainedDexSet = new Set();
   const nonLegendPool = shuffle(cat.pool.filter((p) => !p.isLegendary && p.basePrice <= 2.0));
   const usedEmblemDex = new Set();
-  if (humanEmblemDex) usedEmblemDex.add(Number(humanEmblemDex));
+  if (humanEmblemDex && humanEmblemDex !== 'unknown') usedEmblemDex.add(Number(humanEmblemDex));
   if (Array.isArray(multiplayerPlayers)) {
     multiplayerPlayers.forEach((mp) => {
-      if (mp.emblemDex) usedEmblemDex.add(Number(mp.emblemDex));
+      if (mp.emblemDex && mp.emblemDex !== 'unknown') usedEmblemDex.add(Number(mp.emblemDex));
     });
   }
 
@@ -275,13 +321,20 @@ export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includ
     const teamName = String(rawCustomName || f.name).trim().slice(0, 28) || f.name;
     const teamShort = teamName !== f.name ? deriveFranchiseShort(teamName, f.short) : f.short;
 
-    let emblemDex = mp?.emblemDex
-      ? Number(mp.emblemDex)
-      : (isHuman && humanEmblemDex ? Number(humanEmblemDex) : (aiEmblems?.[slot.slotId] ? Number(aiEmblems[slot.slotId]) : null));
-    if (!emblemDex || !cat.pool.some((p) => p.dex === emblemDex)) {
-      emblemDex = pickRandomPowerfulEmblem(categoryId, usedEmblemDex);
+    let emblemDex = null;
+    if (mp?.emblemDex === 'unknown' || slot.isOverflow) {
+      emblemDex = 'unknown';
+    } else {
+      const candidate = mp?.emblemDex
+        ? Number(mp.emblemDex)
+        : (isHuman && humanEmblemDex ? Number(humanEmblemDex) : (aiEmblems?.[slot.slotId] ? Number(aiEmblems[slot.slotId]) : null));
+      if (candidate && cat.pool.some((p) => p.dex === candidate)) {
+        emblemDex = candidate;
+      } else {
+        emblemDex = pickRandomPowerfulEmblem(categoryId, usedEmblemDex) || 'unknown';
+      }
+      if (emblemDex && emblemDex !== 'unknown') usedEmblemDex.add(emblemDex);
     }
-    if (emblemDex) usedEmblemDex.add(emblemDex);
 
     const squad = [];
     let purse = format.startingPurse;

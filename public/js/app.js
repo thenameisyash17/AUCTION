@@ -6,6 +6,7 @@ import {
   getItemArtwork,
   getItemDirectArtwork,
   getItemFallbackSvg,
+  getUnknownProfileSvg,
   isDuelCategory,
   isQuizCategory,
   pickRandomPowerfulEmblem,
@@ -92,7 +93,18 @@ const appState = {
   soloQuizInterval: null,
   soloQuizLastTick: 0,
   soloQuizAiCooldown: 0,
+  lastTimerRenderKey: '',
 };
+const prefetchedArtUrls = new Set();
+function prefetchArtOnce(src) {
+  if (!src || prefetchedArtUrls.has(src)) return;
+  prefetchedArtUrls.add(src);
+  if (prefetchedArtUrls.size > 160) prefetchedArtUrls.clear();
+  const img = new Image();
+  img.referrerPolicy = 'no-referrer';
+  img.decoding = 'async';
+  img.src = src;
+}
 
 function isYashAdmin() {
   const mpName = appState.isMultiplayer && appState.room
@@ -414,10 +426,13 @@ function rerollLobbyFranchiseEmblem(catId, franchiseId) {
 
 function renderTeamBadgeHtml(team, catId = 'pokemon', size = 28, extraClass = '') {
   const cat = getCategoryConfig(catId);
-  const emblemItem = team?.emblemDex ? cat.pool.find((p) => p.dex === Number(team.emblemDex)) : null;
   const color = team?.color || '#2563EB';
   const name = team?.name || 'Franchise';
   const short = team?.short || deriveFranchiseShort(name, 'FRM');
+  if (team?.emblemDex === 'unknown' || team?.isUnknownProfile) {
+    return `<span class="team-avatar ${extraClass}" style="width:${size}px;height:${size}px;border-color:${color};" title="${escapeHtml(name)} · Unknown Challenger Profile"><img src="${getUnknownProfileSvg()}" alt="Unknown Challenger" /></span>`;
+  }
+  const emblemItem = team?.emblemDex ? cat.pool.find((p) => p.dex === Number(team.emblemDex)) : null;
   if (emblemItem) {
     const isPoke = cat.id === 'pokemon' || cat.id === 'pokemon_battle';
     return `<span class="team-avatar ${isPoke ? 'is-pokemon' : ''} ${extraClass}" style="width:${size}px;height:${size}px;border-color:${color};" title="${escapeHtml(name)} · ${escapeHtml(emblemItem.name)} (OVR ${emblemItem.ovr})"><img ${buildImgAttrs(emblemItem, cat.id)} alt="${escapeHtml(name)}" /></span>`;
@@ -541,53 +556,13 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-const CUSTOM_HERO_BACKDROPS = {
-  pokemon: '/images/bg-pokemon.jpg',
-  pokemon_1v1: '/images/bg-pokemon.jpg',
-};
-
-function pickFeaturedUniverseItems(cat) {
-  const pool = cat.pool || [];
-  if (String(cat.id).startsWith('marvel')) {
-    const preferredNames = ['Doctor Doom', 'Thor Odinson', 'Captain America', 'Iron Man'];
-    const picked = preferredNames
-      .map((n) => pool.find((it) => it.name === n))
-      .filter(Boolean);
-    if (picked.length >= 3) return picked;
-  }
-  return [...pool].sort((a, b) => (b.ovr || 0) - (a.ovr || 0)).slice(0, 4);
-}
-
 let lastBackdropKey = '';
 function updateUniverseBackdrop(catId = 'pokemon') {
   const host = document.getElementById('universe-backdrop');
   if (!host) return;
-  const cat = getCategoryConfig(catId);
-  const key = `${cat.id}`;
-  if (lastBackdropKey === key) return;
-  lastBackdropKey = key;
-
-  const accent = cat.franchises?.[0]?.color || '#2563EB';
-  const accent2 = cat.franchises?.[1]?.color || '#7C3AED';
-  const heroBg = CUSTOM_HERO_BACKDROPS[cat.id];
-
-  if (heroBg) {
-    host.innerHTML = `<div class="ub-hero-bg" style="background-image:url('${heroBg}')"></div><div class="ub-tint" style="background:radial-gradient(circle at 20% 15%, ${accent}22, transparent 62%), radial-gradient(circle at 82% 20%, ${accent2}20, transparent 58%), linear-gradient(180deg, rgba(4,6,12,0.14) 0%, rgba(4,6,12,0.34) 100%)"></div>`;
-    return;
-  }
-
-  const featured = pickFeaturedUniverseItems(cat);
-  const isMarvel = String(cat.id).startsWith('marvel');
-  const floats = featured
-    .map((it, idx) => {
-      const src = getItemArtwork(it, cat.id);
-      return `<div class="ub-float ub-float-${idx}" style="background-image:url('${escapeHtml(src)}')"></div>`;
-    })
-    .join('');
-  const sceneBg = isMarvel
-    ? 'radial-gradient(circle at 22% 18%, rgba(22, 163, 74, 0.42), transparent 54%), radial-gradient(circle at 78% 22%, rgba(56, 189, 248, 0.44), transparent 54%), radial-gradient(circle at 50% 82%, rgba(220, 38, 38, 0.48), transparent 58%), linear-gradient(155deg, #070B14 0%, #150C1B 52%, #070B14 100%)'
-    : `radial-gradient(circle at 25% 20%, ${accent}68, transparent 62%), radial-gradient(circle at 78% 76%, ${accent2}58, transparent 64%), linear-gradient(145deg, #090D16 0%, #131B2E 50%, #090D16 100%)`;
-  host.innerHTML = `<div class="ub-scene" style="background:${sceneBg}">${floats}</div><div class="ub-tint" style="background:linear-gradient(180deg, rgba(4,6,12,0.14) 0%, rgba(4,6,12,0.34) 100%)"></div>`;
+  if (lastBackdropKey === 'tura-clean') return;
+  lastBackdropKey = 'tura-clean';
+  host.innerHTML = '';
 }
 
 function switchView(nextView) {
@@ -664,6 +639,11 @@ function renderLobby() {
   const selectedEmblemDex = emblemMap[selectedBase.id];
   const selectedEmblemItem = cat.pool.find((p) => p.dex === Number(selectedEmblemDex));
   const takenSet = new Set(l.takenFranchiseIds || []);
+  const allBaseTaken = appState.playMode === 'join' && franchises.length > 0 && franchises.every((f) => takenSet.has(f.id));
+  if (appState.playMode === 'join' && !allBaseTaken && takenSet.has(selectedBase.id)) {
+    const firstFree = franchises.find((f) => !takenSet.has(f.id));
+    if (firstFree) l.franchiseId = firstFree.id;
+  }
 
   el.viewLobby.innerHTML = `
     <div class="lobby-hero">
@@ -760,36 +740,45 @@ function renderLobby() {
         <div class="franchise-picker">
           ${franchises.map((f) => {
             const usedCount = appState.playMode === 'join' ? (l.takenFranchiseIds || []).filter((id) => id === f.id || id.startsWith(`${f.id}-`)).length : 0;
-            const selected = l.franchiseId === f.id;
+            const isLocked = appState.playMode === 'join' && !allBaseTaken && usedCount > 0;
+            const selected = !allBaseTaken && l.franchiseId === f.id;
             const cardName = selected && l.franchiseNameDirty ? effectiveFranchiseName : f.name;
             const cardEmblemDex = emblemMap[f.id];
             return `
-              <button type="button" class="franchise-option ${selected ? 'selected' : ''}" data-franchise="${f.id}" style="--f-color:${f.color}">
+              <button type="button" class="franchise-option ${selected ? 'selected' : ''}" data-franchise="${f.id}" ${isLocked ? 'disabled style="opacity:0.42;cursor:not-allowed;"' : `style="--f-color:${f.color}"`}>
                 ${renderTeamBadgeHtml({ id: f.id, name: cardName, short: f.short, color: f.color, emblemDex: cardEmblemDex }, cat.id, 38, 'franchise-crest')}
                 <div class="franchise-meta">
-                  <h4 data-franchise-title="${f.id}">${escapeHtml(cardName)} ${usedCount > 0 ? `(${usedCount} in room)` : ''}</h4>
+                  <h4 data-franchise-title="${f.id}">${escapeHtml(cardName)} ${usedCount > 0 ? `(Taken)` : ''}</h4>
                   <p>${f.motto} · ${f.preferredTypes.join('/')}</p>
                 </div>
               </button>
             `;
           }).join('')}
         </div>
+        ${
+          allBaseTaken
+            ? `<div style="margin:6px 0 10px;padding:8px 10px;background:#18181F;border:1px solid rgba(255,46,77,0.45);border-radius:3px;font-size:0.76rem;color:#F4F4F5;">
+                All ${franchises.length} franchises are taken — joining now auto-creates a new <strong>Unknown Challenger</strong> franchise with an Unknown Person profile!
+              </div>`
+            : ''
+        }
 
         <div class="franchise-custom-card" style="--f-color:${selectedBase.color}">
           <div class="franchise-custom-preview">
             ${renderTeamBadgeHtml(
               {
                 id: selectedBase.id,
-                name: effectiveFranchiseName,
+                name: allBaseTaken && !l.franchiseNameDirty ? 'Unknown Challenger' : effectiveFranchiseName,
                 short: deriveFranchiseShort(effectiveFranchiseName, selectedBase.short),
                 color: selectedBase.color,
-                emblemDex: selectedEmblemDex,
+                emblemDex: allBaseTaken ? 'unknown' : selectedEmblemDex,
+                isUnknownProfile: allBaseTaken,
               },
               cat.id,
               48,
               'franchise-preview-avatar'
             )}
-            <button id="btn-reroll-emblem" class="btn-secondary btn-reroll-emblem" type="button" title="Pick another random powerful image">🎲 Random</button>
+            ${allBaseTaken ? '' : `<button id="btn-reroll-emblem" class="btn-secondary btn-reroll-emblem" type="button" title="Pick another random powerful image">🎲 Random</button>`}
           </div>
           <div class="field-group" style="flex:1;min-width:0;">
             <label for="inp-franchise-name">
@@ -1059,13 +1048,14 @@ function renderLobby() {
 function saveMpSession() {
   try {
     if (mpClient.code && mpClient.playerId) {
-      sessionStorage.setItem(
+      localStorage.setItem(
         'pokeauction_mp',
         JSON.stringify({
           code: mpClient.code,
           playerId: mpClient.playerId,
           teamId: appState.myTeamId,
           playerName: appState.lobby.playerName,
+          savedAt: Date.now(),
         })
       );
     }
@@ -1074,7 +1064,32 @@ function saveMpSession() {
 
 function clearMpSession() {
   try {
-    sessionStorage.removeItem('pokeauction_mp');
+    localStorage.removeItem('pokeauction_mp');
+  } catch {}
+}
+
+function saveSoloSession() {
+  try {
+    if (appState.isMultiplayer) return;
+    if (appState.view !== 'AUCTION' && appState.view !== 'QUIZ' && appState.view !== 'BATTLE') return;
+    localStorage.setItem(
+      'pokeauction_solo',
+      JSON.stringify({
+        view: appState.view,
+        myTeamId: appState.myTeamId,
+        playerName: appState.lobby.playerName,
+        categoryId: appState.lobby.categoryId,
+        auction: appState.auction,
+        quiz: appState.quiz,
+        savedAt: Date.now(),
+      })
+    );
+  } catch {}
+}
+
+function clearSoloSession() {
+  try {
+    localStorage.removeItem('pokeauction_solo');
   } catch {}
 }
 
@@ -1169,6 +1184,8 @@ async function handleLobbySubmit() {
   const emblemDex = emblemMap[selectedBase.id];
 
   if (appState.playMode === 'solo') {
+    clearMpSession();
+    clearSoloSession();
     appState.isMultiplayer = false;
     if (isQuizCategory(l.categoryId)) {
       appState.quiz = createQuizState({
@@ -1183,6 +1200,7 @@ async function handleLobbySubmit() {
       switchView('QUIZ');
       startSoloQuizLoop();
       renderQuizArena();
+      saveSoloSession();
       return;
     }
     appState.myTeamId = l.franchiseId;
@@ -1203,6 +1221,7 @@ async function handleLobbySubmit() {
     switchView('AUCTION');
     startSoloLoop();
     renderAuctionFull();
+    saveSoloSession();
     if (appState.auction.currentLot?.pokemon?.shiny) {
       soundEngine.playShiny();
     }
@@ -1257,10 +1276,10 @@ async function handleLobbySubmit() {
 function startMpTimerLoop() {
   stopMpTimerLoop();
   appState.mpTimerInterval = setInterval(() => {
-    if (appState.isMultiplayer && appState.view === 'AUCTION') {
+    if (!document.hidden && appState.isMultiplayer && appState.view === 'AUCTION') {
       updateTimerUI();
     }
-  }, 120);
+  }, 420);
 }
 
 function stopMpTimerLoop() {
@@ -1500,9 +1519,14 @@ function renderWaitingRoom() {
 
   document.getElementById('btn-wait-emblem')?.addEventListener('click', async () => {
     const me = room.players.find((p) => p.id === mpClient.playerId);
-    const exclude = new Set([me?.emblemDex].filter(Boolean));
+    const exclude = new Set(
+      room.players
+        .map((p) => p.emblemDex)
+        .filter((d) => d && d !== 'unknown')
+        .map(Number)
+    );
     const nextDex = pickRandomPowerfulEmblem(cat.id, exclude);
-    if (!nextDex) return;
+    if (!nextDex) return showToast('All character icons are already in use!', 'error');
     try {
       await mpClient.updateFranchise({ emblemDex: nextDex });
       showToast('Updated franchise emblem!', 'success');
@@ -1536,6 +1560,10 @@ function startSoloLoop() {
   appState.soloInterval = setInterval(() => {
     const st = appState.auction;
     if (!st || st.phase !== 'AUCTION' || !st.currentLot) return;
+    if (document.hidden) {
+      appState.soloLastTick = Date.now();
+      return;
+    }
     const lot = st.currentLot;
     if (lot.status !== 'ACTIVE') return;
 
@@ -1550,7 +1578,7 @@ function startSoloLoop() {
         executeLocalBid(aiMove.teamId, aiMove.amount);
         return;
       } else {
-        appState.soloAiCooldown = now + 850;
+        appState.soloAiCooldown = now + 900;
       }
     }
 
@@ -1560,7 +1588,7 @@ function startSoloLoop() {
     if (lot.timeLeft <= 0) {
       resolveSoloLot();
     }
-  }, 150);
+  }, 320);
 }
 
 function pushLocalFeed(type, text) {
@@ -1692,6 +1720,7 @@ function finalizeSoloSale(winner) {
 
   st.lotsCompleted += 1;
   renderAuctionFull();
+  saveSoloSession();
 
   setTimeout(() => {
     if (appState.view !== 'AUCTION' || appState.isMultiplayer) return;
@@ -1710,7 +1739,7 @@ function resolveSoloLot() {
   } else {
     lot.status = 'UNSOLD';
     soundEngine.playUnsold();
-    if (!lot.isAccelerated) {
+    if (!lot.isAccelerated && !st.unsoldPool.some((u) => u.pokemon?.dex === lot.pokemon.dex)) {
       st.unsoldPool.push({
         lotId: lot.lotId,
         potId: lot.potId,
@@ -1722,6 +1751,7 @@ function resolveSoloLot() {
     pushLocalFeed('unsold', `UNSOLD: ${lot.pokemon.name} goes unbid at ${formatMoney(lot.basePrice)}.`);
     st.lotsCompleted += 1;
     renderAuctionFull();
+    saveSoloSession();
 
     setTimeout(() => {
       if (appState.view !== 'AUCTION' || appState.isMultiplayer) return;
@@ -1745,16 +1775,29 @@ function advanceSoloLot() {
 
   let nextItem = st.queue.shift() || null;
 
-  if (!nextItem && !st.acceleratedStarted && st.unsoldPool.length > 0) {
+  const someoneNeedsAndCanAfford = st.teams.some(
+    (t) => t.squad.length < st.rules.maxSquad && t.purse >= MIN_BASE_PRICE
+  );
+  if (!nextItem && !st.acceleratedStarted && st.unsoldPool.length > 0 && someoneNeedsAndCanAfford) {
     st.acceleratedStarted = true;
-    st.queue = st.unsoldPool.map((item) => ({
-      ...item,
-      basePrice: Math.max(MIN_BASE_PRICE, roundCr(item.basePrice * 0.75)),
-      isAccelerated: true,
-    }));
+    const seenUnsold = new Set();
+    const accelQueue = [];
+    for (const item of st.unsoldPool) {
+      const d = item?.pokemon?.dex;
+      if (d == null || seenUnsold.has(d)) continue;
+      seenUnsold.add(d);
+      accelQueue.push({
+        ...item,
+        basePrice: Math.max(MIN_BASE_PRICE, roundCr((item.basePrice || MIN_BASE_PRICE) * 0.75)),
+        isAccelerated: true,
+      });
+    }
+    st.queue = accelQueue;
     st.unsoldPool = [];
-    pushLocalFeed('system', `Accelerated Unsold Round begins! ${st.queue.length} characters return at 75% base price.`);
-    nextItem = st.queue.shift() || null;
+    if (st.queue.length > 0) {
+      pushLocalFeed('system', `Accelerated Unsold Round begins! ${st.queue.length} unsold characters return at 75% base price.`);
+      nextItem = st.queue.shift() || null;
+    }
   }
 
   if (!nextItem) {
@@ -1784,6 +1827,7 @@ function advanceSoloLot() {
     soundEngine.playShiny();
   }
   renderAuctionFull();
+  saveSoloSession();
 }
 
 function startSoloBattleArena() {
@@ -2079,15 +2123,19 @@ function updateTimerUI() {
   }
 
   const displaySec = Math.max(0, Math.ceil(effectiveTimeLeft));
+  const ratio = Math.max(0, Math.min(1, effectiveTimeLeft / Math.max(1, lot.maxTime)));
+  const pct2 = Math.round(ratio * 50) * 2;
+  const isUrgent = effectiveTimeLeft <= 3.2 && isRunning;
+  const isWarn = effectiveTimeLeft <= 6 && !isUrgent && isRunning;
+  const stateKey = `${lot.lotId}:${displaySec}:${pct2}:${isUrgent ? 2 : isWarn ? 1 : 0}`;
+  if (appState.lastTimerRenderKey === stateKey) return;
+  appState.lastTimerRenderKey = stateKey;
+
   secEl.textContent = `${displaySec}s`;
 
-  const ratio = Math.max(0, Math.min(1, effectiveTimeLeft / Math.max(1, lot.maxTime)));
   const circumference = 2 * Math.PI * 54;
   ringEl.style.strokeDasharray = `${circumference}`;
   ringEl.style.strokeDashoffset = `${circumference * (1 - ratio)}`;
-
-  const isUrgent = effectiveTimeLeft <= 3.2 && isRunning;
-  const isWarn = effectiveTimeLeft <= 6 && !isUrgent && isRunning;
 
   ringEl.classList.toggle('urgent', isUrgent);
   ringEl.classList.toggle('warn', isWarn);
@@ -2126,7 +2174,7 @@ function renderAuctionFull() {
       const purseClass = pursePct <= 20 ? 'critical' : pursePct <= 40 ? 'low' : '';
 
       return `
-        <div class="team-row ${isLeading ? 'is-leading' : ''} ${isMine ? 'is-mine' : ''} ${isPassed ? 'is-passed' : ''}">
+        <div class="team-row ${isLeading ? 'is-leading' : ''} ${isMine ? 'is-mine' : ''} ${isPassed ? 'is-passed' : ''}" data-view-team="${team.id}" style="cursor:pointer;" title="Tap to view ${escapeHtml(team.ownerName || team.name)}'s bought characters">
           <div class="team-row-top">
             <div class="team-id-wrap">
               ${renderTeamBadgeHtml(team, st.rules.categoryId || 'pokemon', 30)}
@@ -2134,7 +2182,7 @@ function renderAuctionFull() {
                 <div class="team-name">
                   ${escapeHtml(team.name)} ${isMine ? '(You)' : ''}
                 </div>
-                <div class="team-owner">${escapeHtml(team.ownerName)}</div>
+                <div class="team-owner">${escapeHtml(team.ownerName)} · View Squad →</div>
               </div>
             </div>
             <div class="team-purse">${formatMoney(team.purse)}</div>
@@ -2149,18 +2197,30 @@ function renderAuctionFull() {
     })
     .join('');
 
+  el.franchiseStandings.querySelectorAll('[data-view-team]').forEach((rowEl) => {
+    rowEl.addEventListener('click', () => {
+      appState.selectedInspectTeamId = rowEl.dataset.viewTeam;
+      appState.activeRightTab = 'teams';
+      renderRightPanel();
+    });
+  });
+
   if (!lot) return;
 
-  // 2. Pot Header (clean 1-line bar)
+  // 2. Pot Header (Upcoming preview shown strictly to Yash/Ash only)
   el.potHeader.innerHTML = `
     <div class="pot-badge">
       <span>${lot.isAccelerated ? '⚡ Accelerated Round' : escapeHtml(lot.potName)}</span>
       <span style="opacity:0.75;">· Base ${formatMoney(lot.basePrice)}</span>
     </div>
-    <div class="up-next-strip">
+    ${
+      isYashAdmin()
+        ? `<div class="up-next-strip">
       <button id="btn-view-upcoming" class="btn-pot-pill" type="button">⏳ Upcoming (${st.queue.length})</button>
-      ${isYashAdmin() ? `<button id="btn-view-rates" class="btn-pot-pill" type="button">⚡ Power Rates</button>` : ''}
-    </div>
+      <button id="btn-view-rates" class="btn-pot-pill" type="button">⚡ Power Rates</button>
+    </div>`
+        : ''
+    }
   `;
 
   document.getElementById('btn-view-upcoming')?.addEventListener('click', () => openPoolModal('upcoming'));
@@ -2334,19 +2394,10 @@ function renderAuctionFull() {
 
   updateTimerUI();
 
-  // Gently prefetch only the 1 immediate next lot image
+  // Gently prefetch ONLY the immediate next lot image once per URL
   const nextUp = st.queue[0];
   if (nextUp) {
-    const preImg = new Image();
-    preImg.referrerPolicy = 'no-referrer';
-    preImg.src = getItemArtwork(nextUp.pokemon, st.rules.categoryId || 'pokemon', nextUp.pokemon.shiny);
-  }
-
-  // Prefetch next 3 lot images cleanly
-  for (const nextLot of st.queue.slice(0, 3)) {
-    const preImg = new Image();
-    preImg.referrerPolicy = 'no-referrer';
-    preImg.src = getItemArtwork(nextLot.pokemon, st.rules.categoryId || 'pokemon', nextLot.pokemon.shiny);
+    prefetchArtOnce(getItemArtwork(nextUp.pokemon, st.rules.categoryId || 'pokemon', nextUp.pokemon.shiny));
   }
 
   // 4. Bid Action Bar
@@ -2497,7 +2548,7 @@ function renderRightPanel() {
             ? myTeam.squad
                 .map(
                   (mon) => {
-                    const refund = roundCr(Math.max(0.5, (mon.pricePaid || mon.basePrice || 0.5) * 0.85));
+                    const refund = roundCr(Math.max(0.1, (mon.pricePaid || mon.basePrice || 0.5) * 0.5));
                     return `
               <div class="squad-mon-row" data-inspect-dex="${mon.dex}" style="cursor:pointer;">
                 <div class="squad-mon-left">
@@ -2545,10 +2596,17 @@ function renderRightPanel() {
     const analysis = analyzeSquad(target, st.rules);
 
     el.rightPanelBody.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;">
+        ${st.teams
+          .map(
+            (t) => `<button type="button" class="pool-filter-btn ${t.id === target.id ? 'active' : ''}" data-pick-inspect="${t.id}" style="padding:4px 8px;font-size:0.7rem;">${escapeHtml(t.ownerName || t.name)} (${t.squad.length})</button>`
+          )
+          .join('')}
+      </div>
       <select id="sel-inspect-team" class="select-input">
         ${st.teams
           .map(
-            (t) => `<option value="${t.id}" ${t.id === target.id ? 'selected' : ''}>${escapeHtml(t.name)} (${t.squad.length} mons · ${formatMoney(t.purse)})</option>`
+            (t) => `<option value="${t.id}" ${t.id === target.id ? 'selected' : ''}>${escapeHtml(t.ownerName || t.name)} · ${escapeHtml(t.name)} (${t.squad.length} bought · ${formatMoney(t.purse)})</option>`
           )
           .join('')}
       </select>
@@ -2588,6 +2646,12 @@ function renderRightPanel() {
     document.getElementById('sel-inspect-team')?.addEventListener('change', (e) => {
       appState.selectedInspectTeamId = e.target.value;
       renderRightPanel();
+    });
+    el.rightPanelBody.querySelectorAll('[data-pick-inspect]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        appState.selectedInspectTeamId = btn.dataset.pickInspect;
+        renderRightPanel();
+      });
     });
     return;
   }
@@ -3138,12 +3202,12 @@ function buildPoolCatalog() {
 function renderPoolModalBody() {
   const { cat, items, upcomingItems, inAuction } = buildPoolCatalog();
   const showPower = isYashAdmin();
-  if (!showPower && appState.poolFilter === 'rates') {
+  if (!showPower && (appState.poolFilter === 'rates' || appState.poolFilter === 'upcoming')) {
     appState.poolFilter = 'all';
   }
   const q = appState.poolSearch.trim().toLowerCase();
   const isRatesMode = showPower && appState.poolFilter === 'rates';
-  const isUpcomingMode = appState.poolFilter === 'upcoming' && inAuction;
+  const isUpcomingMode = showPower && appState.poolFilter === 'upcoming' && inAuction;
 
   const sourceList = isUpcomingMode ? upcomingItems : items;
   let filtered = sourceList.filter((entry) => {
@@ -3171,7 +3235,7 @@ function renderPoolModalBody() {
       <div class="pool-filters">
         <button class="pool-filter-btn ${appState.poolFilter === 'all' ? 'active' : ''}" data-pfilter="all" type="button">All (${items.length})</button>
         ${showPower ? `<button class="pool-filter-btn ${appState.poolFilter === 'rates' ? 'active' : ''}" data-pfilter="rates" type="button">⚡ Power Rates</button>` : ''}
-        ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'upcoming' ? 'active' : ''}" data-pfilter="upcoming" type="button">⏳ Upcoming (${upcomingItems.length})</button>` : ''}
+        ${showPower && inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'upcoming' ? 'active' : ''}" data-pfilter="upcoming" type="button">⏳ Upcoming (${upcomingItems.length})</button>` : ''}
         <button class="pool-filter-btn ${appState.poolFilter === 'avail' ? 'active' : ''}" data-pfilter="avail" type="button">Available</button>
         ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'sold' ? 'active' : ''}" data-pfilter="sold" type="button">Sold</button>` : ''}
         ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'unsold' ? 'active' : ''}" data-pfilter="unsold" type="button">Unsold</button>` : ''}
@@ -3258,9 +3322,14 @@ function startSoloQuizLoop() {
   stopSoloQuizLoop();
   appState.soloQuizLastTick = Date.now();
   appState.soloQuizAiCooldown = Date.now() + 1800;
+  let lastQuizRenderKey = '';
   appState.soloQuizInterval = setInterval(() => {
     const qz = appState.quiz;
     if (!qz || appState.view !== 'QUIZ' || appState.isMultiplayer) return;
+    if (document.hidden) {
+      appState.soloQuizLastTick = Date.now();
+      return;
+    }
     const now = Date.now();
     const dt = Math.min(0.5, (now - appState.soloQuizLastTick) / 1000);
     appState.soloQuizLastTick = now;
@@ -3271,8 +3340,10 @@ function startSoloQuizLoop() {
         advanceQuizQuestion(qz);
         appState.soloQuizAiCooldown = now + 1500;
         renderQuizArena();
+        saveSoloSession();
         if (qz.status === 'FINISHED') {
           stopSoloQuizLoop();
+          clearSoloSession();
           launchConfetti('#FACC15');
         }
       }
@@ -3288,6 +3359,7 @@ function startSoloQuizLoop() {
           const res = submitQuizAnswer(qz, aiBuzz.playerId, aiBuzz.optionIdx);
           if (res.ok) {
             renderQuizArena();
+            saveSoloSession();
             return;
           }
         }
@@ -3300,14 +3372,21 @@ function startSoloQuizLoop() {
         const cq = qz.currentQuestion;
         qz.log.unshift(`⏱ Q${cq.qNum}: Time Up! Answer: ${cq.options[cq.correctIdx]}`);
         renderQuizArena();
+        saveSoloSession();
       } else {
-        const timerBar = document.getElementById('quiz-timer-fill');
-        const timerTxt = document.getElementById('quiz-timer-sec');
-        if (timerBar) timerBar.style.width = `${Math.max(0, Math.round((qz.timeLeft / qz.maxTime) * 100))}%`;
-        if (timerTxt) timerTxt.textContent = `${Math.max(0, Math.ceil(qz.timeLeft))}s`;
+        const sec = Math.max(0, Math.ceil(qz.timeLeft));
+        const pct = Math.max(0, Math.round((qz.timeLeft / qz.maxTime) * 50) * 2);
+        const k = `${sec}:${pct}`;
+        if (lastQuizRenderKey !== k) {
+          lastQuizRenderKey = k;
+          const timerBar = document.getElementById('quiz-timer-fill');
+          const timerTxt = document.getElementById('quiz-timer-sec');
+          if (timerBar) timerBar.style.width = `${pct}%`;
+          if (timerTxt) timerTxt.textContent = `${sec}s`;
+        }
       }
     }
-  }, 150);
+  }, 320);
 }
 
 async function handleQuizOptionClick(optionIdx) {
@@ -3444,18 +3523,26 @@ async function handleSellCharacter(dex) {
   if (idx < 0) return;
   const [soldMon] = myTeam.squad.splice(idx, 1);
   if (soldMon.isLegendary) myTeam.legendaryCount = Math.max(0, (myTeam.legendaryCount || 1) - 1);
-  const refund = roundCr(Math.max(0.5, (soldMon.pricePaid || soldMon.basePrice || 0.5) * 0.85));
+  const refund = roundCr(Math.max(0.1, (soldMon.pricePaid || soldMon.basePrice || 0.5) * 0.5));
   myTeam.purse = roundCr(myTeam.purse + refund);
-  st.unsoldPool.push({
+  const soldEntry = {
     lotId: `resale-${Date.now()}-${soldMon.dex}`,
     potId: soldMon.pot || 'resale',
     potName: 'Released Resale Pool',
     pokemon: { ...soldMon, pricePaid: undefined, retained: false },
     basePrice: Math.max(MIN_BASE_PRICE, soldMon.basePrice || MIN_BASE_PRICE),
-  });
+  };
+  if (!st.acceleratedStarted) {
+    if (!st.unsoldPool.some((u) => u.pokemon?.dex === soldMon.dex)) {
+      st.unsoldPool.push(soldEntry);
+    }
+  } else if (!st.queue.some((q) => q.pokemon?.dex === soldMon.dex)) {
+    st.queue.push({ ...soldEntry, isAccelerated: true });
+  }
   pushLocalFeed('system', `💸 ${myTeam.ownerName || myTeam.name} sold ${soldMon.name} back to pool (+${formatMoney(refund)} refund)!`);
   showToast(`Sold ${soldMon.name} for +${formatMoney(refund)}`, 'success');
   renderAuctionFull();
+  saveSoloSession();
 }
 
 function exitToLobby() {
@@ -3465,6 +3552,7 @@ function exitToLobby() {
   clearPersonalWinRate();
   mpClient.disconnect();
   clearMpSession();
+  clearSoloSession();
   appState.isMultiplayer = false;
   appState.room = null;
   appState.auction = null;
@@ -3511,7 +3599,7 @@ el.detailsModal.addEventListener('click', (e) => {
   if (e.target === el.detailsModal) el.detailsModal.classList.add('hidden');
 });
 
-el.btnRules.addEventListener('click', () => el.rulesModal.classList.remove('hidden'));
+el.btnRules?.addEventListener('click', () => el.rulesModal.classList.remove('hidden'));
 el.btnCloseRules.addEventListener('click', () => el.rulesModal.classList.add('hidden'));
 el.rulesModal.addEventListener('click', (e) => {
   if (e.target === el.rulesModal) el.rulesModal.classList.add('hidden');
@@ -3566,7 +3654,7 @@ async function boot() {
   }
 
   try {
-    const savedRaw = sessionStorage.getItem('pokeauction_mp');
+    const savedRaw = localStorage.getItem('pokeauction_mp') || sessionStorage.getItem('pokeauction_mp');
     if (savedRaw) {
       const saved = JSON.parse(savedRaw);
       if (saved?.code && saved?.playerId) {
@@ -3578,6 +3666,7 @@ async function boot() {
           appState.myTeamId = saved.teamId;
           if (saved.playerName) appState.lobby.playerName = saved.playerName;
           appState.room = room;
+          saveMpSession();
           bindMultiplayerHandlers();
           mpClient.connectStream();
           if (room.status === 'WAITING' || room.status === 'LOBBY') {
@@ -3613,12 +3702,61 @@ async function boot() {
             renderAuctionFull();
             return;
           }
+        } else {
+          clearMpSession();
         }
       }
     }
-  } catch {
-    clearMpSession();
+  } catch (err) {
+    if (err && /not found/i.test(String(err.message || ''))) {
+      clearMpSession();
+    }
   }
+
+  try {
+    const soloRaw = localStorage.getItem('pokeauction_solo');
+    if (soloRaw) {
+      const solo = JSON.parse(soloRaw);
+      if (solo?.savedAt && Date.now() - solo.savedAt < 86400000) {
+        appState.isMultiplayer = false;
+        if (solo.playerName) appState.lobby.playerName = solo.playerName;
+        if (solo.categoryId) appState.lobby.categoryId = solo.categoryId;
+        if (solo.myTeamId) appState.myTeamId = solo.myTeamId;
+        if (solo.view === 'AUCTION' && solo.auction) {
+          appState.auction = solo.auction;
+          resetRenderTracking();
+          switchView('AUCTION');
+          startSoloLoop();
+          renderAuctionFull();
+          return;
+        }
+        if (solo.view === 'BATTLE' && solo.auction?.battle) {
+          appState.auction = solo.auction;
+          switchView('BATTLE');
+          renderBattleArena();
+          return;
+        }
+        if (solo.view === 'QUIZ' && solo.quiz) {
+          appState.quiz = solo.quiz;
+          switchView('QUIZ');
+          startSoloQuizLoop();
+          renderQuizArena();
+          return;
+        }
+      }
+    }
+  } catch {}
+
+  window.addEventListener('pagehide', () => {
+    saveSoloSession();
+    saveMpSession();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      saveSoloSession();
+      saveMpSession();
+    }
+  });
 
   switchView('LOBBY');
   renderLobby();

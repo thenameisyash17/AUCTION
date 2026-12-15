@@ -18,14 +18,18 @@ import { getCategoryConfig, isDuelCategory, isQuizCategory, pickRandomPowerfulEm
 import { createBattleState, executeBattleTurn, pickAiBattleMove, selectLeadPokemon } from './public/js/engine/duel.js';
 import { advanceQuizQuestion, createQuizState, pickAiQuizBuzz, submitQuizAnswer } from './public/js/engine/quiz.js';
 
-function resolvePlayerFranchise(categoryId, franchiseId, rawName, rawEmblemDex, excludeDexSet = null) {
+function resolvePlayerFranchise(categoryId, franchiseId, rawName, rawEmblemDex, excludeDexSet = null, isOverflow = false) {
   const cat = getCategoryConfig(categoryId);
   const base = cat.franchises.find((f) => f.id === franchiseId) || cat.franchises[0];
   const franchiseName = String(rawName || '').trim().slice(0, 28) || base.name;
+  if (isOverflow || rawEmblemDex === 'unknown') {
+    return { franchiseName, emblemDex: 'unknown' };
+  }
   const parsedDex = Number(rawEmblemDex);
-  const validDex = Number.isFinite(parsedDex) && cat.pool.some((p) => p.dex === parsedDex)
+  const isAlreadyTaken = excludeDexSet && Number.isFinite(parsedDex) && excludeDexSet.has(parsedDex);
+  const validDex = !isAlreadyTaken && Number.isFinite(parsedDex) && cat.pool.some((p) => p.dex === parsedDex)
     ? parsedDex
-    : pickRandomPowerfulEmblem(categoryId, excludeDexSet);
+    : (pickRandomPowerfulEmblem(categoryId, excludeDexSet) || 'unknown');
   return { franchiseName, emblemDex: validDex };
 }
 
@@ -270,16 +274,29 @@ function advanceToNextLot(room) {
 
   let nextItem = st.queue.shift() || null;
 
-  if (!nextItem && !st.acceleratedStarted && st.unsoldPool.length > 0) {
+  const someoneNeedsAndCanAfford = st.teams.some(
+    (t) => t.squad.length < st.rules.maxSquad && t.purse >= MIN_BASE_PRICE
+  );
+  if (!nextItem && !st.acceleratedStarted && st.unsoldPool.length > 0 && someoneNeedsAndCanAfford) {
     st.acceleratedStarted = true;
-    st.queue = st.unsoldPool.map((item) => ({
-      ...item,
-      basePrice: Math.max(MIN_BASE_PRICE, roundCr(item.basePrice * 0.75)),
-      isAccelerated: true,
-    }));
+    const seenUnsold = new Set();
+    const accelQueue = [];
+    for (const item of st.unsoldPool) {
+      const d = item?.pokemon?.dex;
+      if (d == null || seenUnsold.has(d)) continue;
+      seenUnsold.add(d);
+      accelQueue.push({
+        ...item,
+        basePrice: Math.max(MIN_BASE_PRICE, roundCr((item.basePrice || MIN_BASE_PRICE) * 0.75)),
+        isAccelerated: true,
+      });
+    }
+    st.queue = accelQueue;
     st.unsoldPool = [];
-    pushFeed(st, 'system', `Accelerated Unsold Round begins! ${st.queue.length} Pokémon return at 75% base price.`);
-    nextItem = st.queue.shift() || null;
+    if (st.queue.length > 0) {
+      pushFeed(st, 'system', `Accelerated Unsold Round begins! ${st.queue.length} unsold characters return at 75% base price.`);
+      nextItem = st.queue.shift() || null;
+    }
   }
 
   if (!nextItem) {
@@ -355,7 +372,7 @@ function resolveCurrentLot(room) {
     finalizeSale(room, winner);
   } else {
     lot.status = 'UNSOLD';
-    if (!lot.isAccelerated) {
+    if (!lot.isAccelerated && !st.unsoldPool.some((u) => u.pokemon?.dex === lot.pokemon.dex)) {
       st.unsoldPool.push({
         lotId: lot.lotId,
         potId: lot.potId,
@@ -491,8 +508,8 @@ setInterval(() => {
     if (lot.timeLeft <= 0) {
       resolveCurrentLot(room);
     } else {
-      // Broadcast timer ticks smoothly every ~350ms
-      if (now - (room.lastBroadcastAt || 0) >= 350) {
+      // Battery-friendly timer broadcast every ~480ms
+      if (now - (room.lastBroadcastAt || 0) >= 480) {
         room.lastBroadcastAt = now;
         broadcastRoom(room);
       }
@@ -657,26 +674,63 @@ const server = http.createServer(async (req, res) => {
           ) {
             return sendJson(res, 400, { error: 'Manager name Yash is already in use' });
           }
-          const franchiseId = String(body.franchiseId || 'johto');
-          const usedTeamIds = new Set(room.players.map((p) => p.teamId || p.franchiseId));
-          let teamId = franchiseId;
-          let slotSeq = 2;
-          while (usedTeamIds.has(teamId)) {
-            teamId = `${franchiseId}-${slotSeq++}`;
+          const cat = getCategoryConfig(room.config.categoryId);
+          const takenBaseIds = new Set(room.players.map((p) => p.franchiseId));
+          const allBaseTaken = cat.franchises.every((f) => takenBaseIds.has(f.id));
+          let franchiseId = String(body.franchiseId || cat.franchises[0].id);
+
+          if (!allBaseTaken && takenBaseIds.has(franchiseId)) {
+            return sendJson(res, 400, { error: 'That franchise is already selected by another player. Choose an open franchise!' });
           }
+
+          const usedTeamIds = new Set(room.players.map((p) => p.teamId || p.franchiseId));
+          const usedNamesLower = new Set(room.players.map((p) => String(p.franchiseName || '').trim().toLowerCase()).filter(Boolean));
+          const usedDex = new Set(room.players.map((p) => p.emblemDex).filter((d) => d && d !== 'unknown').map(Number));
+
+          let teamId = franchiseId;
+          let isUnknownProfile = false;
+          let mysteryNum = 1;
+          if (allBaseTaken) {
+            isUnknownProfile = true;
+            while (usedTeamIds.has(`mystery-${mysteryNum}`)) mysteryNum += 1;
+            teamId = `mystery-${mysteryNum}`;
+          } else {
+            let slotSeq = 2;
+            while (usedTeamIds.has(teamId)) teamId = `${franchiseId}-${slotSeq++}`;
+          }
+
           const playerId = crypto.randomUUID();
-          const usedDex = new Set(room.players.map((p) => p.emblemDex).filter(Boolean));
+          const rawCustomName = String(body.franchiseName || '').trim().slice(0, 28);
+          if (rawCustomName && usedNamesLower.has(rawCustomName.toLowerCase())) {
+            return sendJson(res, 400, { error: `Franchise name "${rawCustomName}" is already taken!` });
+          }
+
+          const requestedName = isUnknownProfile
+            ? (rawCustomName || `Unknown Challenger ${mysteryNum}`)
+            : rawCustomName;
           let { franchiseName, emblemDex } = resolvePlayerFranchise(
             room.config.categoryId,
             franchiseId,
-            body.franchiseName,
-            body.emblemDex,
-            usedDex
+            requestedName,
+            isUnknownProfile ? 'unknown' : body.emblemDex,
+            usedDex,
+            isUnknownProfile
           );
-          if (usedTeamIds.has(franchiseId) && !String(body.franchiseName || '').trim()) {
-            franchiseName = `${franchiseName} #${slotSeq - 1}`.slice(0, 28);
+          if (!isUnknownProfile && usedNamesLower.has(franchiseName.toLowerCase())) {
+            franchiseName = `Unknown Challenger ${mysteryNum}`;
+            emblemDex = 'unknown';
+            isUnknownProfile = true;
           }
-          room.players.push({ id: playerId, name: playerName, franchiseId, teamId, franchiseName, emblemDex, isHost: false });
+          room.players.push({
+            id: playerId,
+            name: playerName,
+            franchiseId,
+            teamId,
+            franchiseName,
+            emblemDex,
+            isUnknownProfile,
+            isHost: false,
+          });
           saveRooms();
           broadcastRoom(room);
           return sendJson(res, 200, { code, playerId, teamId, room: serializeRoom(room) });
@@ -688,13 +742,21 @@ const server = http.createServer(async (req, res) => {
           }
           const player = room.players.find((p) => p.id === body.playerId);
           if (!player) return sendJson(res, 403, { error: 'Player not found in room' });
-          const usedDex = new Set(room.players.filter((p) => p.id !== player.id).map((p) => p.emblemDex).filter(Boolean));
+          const usedNamesLower = new Set(
+            room.players.filter((p) => p.id !== player.id).map((p) => String(p.franchiseName || '').trim().toLowerCase()).filter(Boolean)
+          );
+          const candidateName = body.franchiseName !== undefined ? String(body.franchiseName || '').trim().slice(0, 28) : player.franchiseName;
+          if (candidateName && usedNamesLower.has(candidateName.toLowerCase())) {
+            return sendJson(res, 400, { error: `Franchise name "${candidateName}" is already in use by another player` });
+          }
+          const usedDex = new Set(room.players.filter((p) => p.id !== player.id).map((p) => p.emblemDex).filter((d) => d && d !== 'unknown').map(Number));
           const { franchiseName, emblemDex } = resolvePlayerFranchise(
             room.config.categoryId,
             player.franchiseId,
-            body.franchiseName !== undefined ? body.franchiseName : player.franchiseName,
+            candidateName,
             body.emblemDex !== undefined ? body.emblemDex : player.emblemDex,
-            usedDex
+            usedDex,
+            Boolean(player.isUnknownProfile)
           );
           player.franchiseName = franchiseName;
           player.emblemDex = emblemDex;
@@ -768,15 +830,22 @@ const server = http.createServer(async (req, res) => {
           if (idx < 0) return sendJson(res, 400, { error: 'Character not found in your squad' });
           const [soldMon] = team.squad.splice(idx, 1);
           if (soldMon.isLegendary) team.legendaryCount = Math.max(0, (team.legendaryCount || 1) - 1);
-          const refund = roundCr(Math.max(0.5, (soldMon.pricePaid || soldMon.basePrice || 0.5) * 0.85));
+          const refund = roundCr(Math.max(0.1, (soldMon.pricePaid || soldMon.basePrice || 0.5) * 0.5));
           team.purse = roundCr(team.purse + refund);
-          room.auction.unsoldPool.push({
+          const soldEntry = {
             lotId: `resale-${Date.now()}-${soldMon.dex}`,
             potId: soldMon.pot || 'resale',
             potName: 'Released Resale Pool',
             pokemon: { ...soldMon, pricePaid: undefined, retained: false },
             basePrice: Math.max(MIN_BASE_PRICE, soldMon.basePrice || MIN_BASE_PRICE),
-          });
+          };
+          if (!room.auction.acceleratedStarted) {
+            if (!room.auction.unsoldPool.some((u) => u.pokemon?.dex === soldMon.dex)) {
+              room.auction.unsoldPool.push(soldEntry);
+            }
+          } else if (!room.auction.queue.some((q) => q.pokemon?.dex === soldMon.dex)) {
+            room.auction.queue.push({ ...soldEntry, isAccelerated: true });
+          }
           pushFeed(room.auction, 'system', `💸 ${team.ownerName || team.name} sold ${soldMon.name} back to pool (+${formatMoney(refund)} refund)!`);
           saveRooms();
           broadcastRoom(room);
