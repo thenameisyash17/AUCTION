@@ -541,6 +541,23 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+const CUSTOM_HERO_BACKDROPS = {
+  pokemon: '/images/bg-pokemon.jpg',
+  pokemon_1v1: '/images/bg-pokemon.jpg',
+};
+
+function pickFeaturedUniverseItems(cat) {
+  const pool = cat.pool || [];
+  if (String(cat.id).startsWith('marvel')) {
+    const preferredNames = ['Doctor Doom', 'Thor Odinson', 'Captain America', 'Iron Man'];
+    const picked = preferredNames
+      .map((n) => pool.find((it) => it.name === n))
+      .filter(Boolean);
+    if (picked.length >= 3) return picked;
+  }
+  return [...pool].sort((a, b) => (b.ovr || 0) - (a.ovr || 0)).slice(0, 4);
+}
+
 let lastBackdropKey = '';
 function updateUniverseBackdrop(catId = 'pokemon') {
   const host = document.getElementById('universe-backdrop');
@@ -550,18 +567,27 @@ function updateUniverseBackdrop(catId = 'pokemon') {
   if (lastBackdropKey === key) return;
   lastBackdropKey = key;
 
-  const sampleItems = [...(cat.pool || [])]
-    .sort((a, b) => (b.ovr || 0) - (a.ovr || 0))
-    .slice(0, 6);
-  const tiles = sampleItems
-    .map((it) => {
-      const src = getItemArtwork(it, cat.id);
-      return `<div class="ub-tile" style="background-image:url('${escapeHtml(src)}')"></div>`;
-    })
-    .join('');
   const accent = cat.franchises?.[0]?.color || '#2563EB';
   const accent2 = cat.franchises?.[1]?.color || '#7C3AED';
-  host.innerHTML = `<div class="ub-grid">${tiles}</div><div class="ub-tint" style="background:radial-gradient(circle at 20% 15%, ${accent}48, transparent 60%), radial-gradient(circle at 82% 20%, ${accent2}38, transparent 58%), linear-gradient(180deg, rgba(4,6,12,0.28) 0%, rgba(4,6,12,0.44) 100%)"></div>`;
+  const heroBg = CUSTOM_HERO_BACKDROPS[cat.id];
+
+  if (heroBg) {
+    host.innerHTML = `<div class="ub-hero-bg" style="background-image:url('${heroBg}')"></div><div class="ub-tint" style="background:radial-gradient(circle at 20% 15%, ${accent}22, transparent 62%), radial-gradient(circle at 82% 20%, ${accent2}20, transparent 58%), linear-gradient(180deg, rgba(4,6,12,0.14) 0%, rgba(4,6,12,0.34) 100%)"></div>`;
+    return;
+  }
+
+  const featured = pickFeaturedUniverseItems(cat);
+  const isMarvel = String(cat.id).startsWith('marvel');
+  const floats = featured
+    .map((it, idx) => {
+      const src = getItemArtwork(it, cat.id);
+      return `<div class="ub-float ub-float-${idx}" style="background-image:url('${escapeHtml(src)}')"></div>`;
+    })
+    .join('');
+  const sceneBg = isMarvel
+    ? 'radial-gradient(circle at 22% 18%, rgba(22, 163, 74, 0.42), transparent 54%), radial-gradient(circle at 78% 22%, rgba(56, 189, 248, 0.44), transparent 54%), radial-gradient(circle at 50% 82%, rgba(220, 38, 38, 0.48), transparent 58%), linear-gradient(155deg, #070B14 0%, #150C1B 52%, #070B14 100%)'
+    : `radial-gradient(circle at 25% 20%, ${accent}68, transparent 62%), radial-gradient(circle at 78% 76%, ${accent2}58, transparent 64%), linear-gradient(145deg, #090D16 0%, #131B2E 50%, #090D16 100%)`;
+  host.innerHTML = `<div class="ub-scene" style="background:${sceneBg}">${floats}</div><div class="ub-tint" style="background:linear-gradient(180deg, rgba(4,6,12,0.14) 0%, rgba(4,6,12,0.34) 100%)"></div>`;
 }
 
 function switchView(nextView) {

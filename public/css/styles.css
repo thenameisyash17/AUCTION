@@ -2962,23 +2962,60 @@ select option {
   background: #070A10;
 }
 
-.universe-backdrop .ub-grid {
+.universe-backdrop .ub-hero-bg {
   position: absolute;
   inset: 0;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-  gap: 0;
-  filter: saturate(126%) brightness(0.84);
-  transform: none;
-  transition: opacity 0.35s ease;
+  background-size: cover;
+  background-position: center 22%;
+  filter: saturate(122%) brightness(0.90);
 }
 
-.universe-backdrop .ub-tile {
+.universe-backdrop .ub-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.universe-backdrop .ub-float {
+  position: absolute;
   background-size: cover;
-  background-position: center 18%;
-  border-radius: 0;
-  opacity: 1;
+  background-position: center 15%;
+  background-repeat: no-repeat;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 38%, rgba(0, 0, 0, 0.58) 58%, transparent 76%);
+  mask-image: radial-gradient(ellipse at center, #000 38%, rgba(0, 0, 0, 0.58) 58%, transparent 76%);
+  filter: saturate(128%) contrast(1.06);
+}
+
+.universe-backdrop .ub-float-0 {
+  top: 2%;
+  left: -4%;
+  width: 58vw;
+  height: 52vh;
+  opacity: 0.94;
+}
+
+.universe-backdrop .ub-float-1 {
+  top: 6%;
+  right: -6%;
+  width: 56vw;
+  height: 50vh;
+  opacity: 0.92;
+}
+
+.universe-backdrop .ub-float-2 {
+  bottom: 4%;
+  left: 4%;
+  width: 62vw;
+  height: 50vh;
+  opacity: 0.92;
+}
+
+.universe-backdrop .ub-float-3 {
+  bottom: 2%;
+  right: -4%;
+  width: 52vw;
+  height: 46vh;
+  opacity: 0.88;
 }
 
 .universe-backdrop .ub-tint {
@@ -3561,11 +3598,36 @@ kbd {
    MOBILE FIXED VIEWPORT (360px - 768px) — ZERO SIDE SCROLL!
    ========================================================= */
 @media (max-width: 768px) {
-  .universe-backdrop .ub-grid {
-    grid-template-columns: repeat(2, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    filter: saturate(126%) brightness(0.84);
-    gap: 0;
+  .universe-backdrop .ub-hero-bg {
+    background-position: center 20%;
+  }
+
+  .universe-backdrop .ub-float-0 {
+    top: 0%;
+    left: -12%;
+    width: 72vw;
+    height: 44vh;
+  }
+
+  .universe-backdrop .ub-float-1 {
+    top: 10%;
+    right: -14%;
+    width: 72vw;
+    height: 44vh;
+  }
+
+  .universe-backdrop .ub-float-2 {
+    bottom: 8%;
+    left: -10%;
+    width: 76vw;
+    height: 44vh;
+  }
+
+  .universe-backdrop .ub-float-3 {
+    bottom: 0%;
+    right: -10%;
+    width: 68vw;
+    height: 42vh;
   }
 
   .app-container {
