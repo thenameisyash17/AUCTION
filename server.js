@@ -587,10 +587,13 @@ const server = http.createServer(async (req, res) => {
         const categoryId = String(body.categoryId || 'pokemon');
         const rawSquad = Number(body.squadSize || 0);
         const squadSize = !isDuelCategory(categoryId) && rawSquad >= 1 && rawSquad <= 100 ? Math.floor(rawSquad) : 0;
+        const rawPurse = Number(body.customPurse || 0);
+        const customPurse = squadSize > 0 && rawPurse >= 5 && rawPurse <= 5000 ? Math.round(rawPurse * 100) / 100 : 0;
         const config = {
           categoryId,
           formatId: body.formatId || 'quick',
           squadSize,
+          customPurse,
           modeId: body.modeId || 'mega',
           franchiseCount: isDuelCategory(categoryId) ? 2 : (rawCount <= 0 ? 0 : Math.min(100, Math.max(2, Math.floor(rawCount)))),
           includeAi: body.includeAi !== false,

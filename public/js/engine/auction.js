@@ -103,9 +103,6 @@ export function canTeamBidOnLot(team, lot, rules, amount) {
   if (!team || !lot) return { ok: false, reason: 'Invalid lot or team' };
   if (lot.highestBidderId === team.id) return { ok: false, reason: 'You already hold the highest bid' };
   if (team.squad.length >= rules.maxSquad) return { ok: false, reason: `Squad full (${rules.maxSquad}/${rules.maxSquad})` };
-  if (lot.pokemon.isLegendary && team.legendaryCount >= rules.maxLegendaries) {
-    return { ok: false, reason: `Legendary cap reached (${rules.maxLegendaries}/${rules.maxLegendaries})` };
-  }
   const minRequired = getRequiredNextBid(lot);
   if (amount < minRequired) return { ok: false, reason: `Minimum bid is ${formatMoney(minRequired)}` };
   const maxBid = getMaxAllowedBid(team, rules);
@@ -136,7 +133,7 @@ function shuffle(arr) {
   return copy;
 }
 
-export function resolveAuctionFormat(formatId = 'quick', isDuel = false, squadSize = 0) {
+export function resolveAuctionFormat(formatId = 'quick', isDuel = false, squadSize = 0, customPurse = 0) {
   const base = FORMAT_PRESETS[formatId] || FORMAT_PRESETS.quick;
   if (isDuel) {
     return {
@@ -152,12 +149,14 @@ export function resolveAuctionFormat(formatId = 'quick', isDuel = false, squadSi
   const parsedSize = Number(squadSize) || 0;
   if (parsedSize >= 1 && parsedSize <= 100) {
     const cleanSize = Math.floor(parsedSize);
+    const parsedPurse = Number(customPurse) || 0;
+    const cleanPurse = parsedPurse >= 5 && parsedPurse <= 5000 ? roundCr(parsedPurse) : Math.max(30, roundCr(cleanSize * 10));
     return {
       ...base,
       minSquad: cleanSize,
       maxSquad: cleanSize,
       maxLegendaries: Math.max(1, Math.round(cleanSize / 3)),
-      startingPurse: Math.max(30, roundCr(cleanSize * 10)),
+      startingPurse: cleanPurse,
       potLimit: Math.max(8, Math.ceil(cleanSize * 2)),
       name: `Custom ${cleanSize} / Team`,
     };
@@ -208,10 +207,10 @@ const EXTRA_FRANCHISE_COLORS = [
   '#DB2777', '#CA8A04', '#4F46E5', '#0D9488', '#BE123C', '#65A30D',
 ];
 
-export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includeAi = true, formatId = 'quick', squadSize = 0, modeId = 'mega', humanFranchiseId = null, humanName = 'You', humanFranchiseName = null, humanEmblemDex = null, aiEmblems = null, multiplayerPlayers = null }) {
+export function createTeams({ categoryId = 'pokemon', franchiseCount = 6, includeAi = true, formatId = 'quick', squadSize = 0, customPurse = 0, modeId = 'mega', humanFranchiseId = null, humanName = 'You', humanFranchiseName = null, humanEmblemDex = null, aiEmblems = null, multiplayerPlayers = null }) {
   const cat = getCategoryConfig(categoryId);
   const isDuel = isDuelCategory(categoryId);
-  const format = resolveAuctionFormat(formatId, isDuel, squadSize);
+  const format = resolveAuctionFormat(formatId, isDuel, squadSize, customPurse);
   const baseMode = MODE_PRESETS[modeId] || MODE_PRESETS.mega;
   const mode = isDuel ? { ...baseMode, retentions: 0 } : baseMode;
   const franchises = cat.franchises;
@@ -388,10 +387,10 @@ export function createInitialAuctionState(config) {
   const categoryId = config.categoryId || 'pokemon';
   const cat = getCategoryConfig(categoryId);
   const isDuel = isDuelCategory(categoryId);
-  const format = resolveAuctionFormat(config.formatId, isDuel, config.squadSize);
+  const format = resolveAuctionFormat(config.formatId, isDuel, config.squadSize, config.customPurse);
   const baseMode = MODE_PRESETS[config.modeId] || MODE_PRESETS.mega;
   const mode = isDuel ? { ...baseMode, retentions: 0 } : baseMode;
-  const { teams, retainedDexSet } = createTeams({ ...config, categoryId, franchiseCount: isDuel ? 2 : config.franchiseCount, squadSize: isDuel ? 3 : config.squadSize });
+  const { teams, retainedDexSet } = createTeams({ ...config, categoryId, franchiseCount: isDuel ? 2 : config.franchiseCount, squadSize: isDuel ? 3 : config.squadSize, customPurse: isDuel ? 0 : config.customPurse });
   const queue = buildAuctionQueue(format, retainedDexSet, categoryId);
 
   const firstItem = queue.shift() || null;

@@ -57,6 +57,8 @@ const appState = {
     franchiseEmblems: {},
     formatId: 'quick',
     squadSize: 0,
+    customPurse: 0,
+    customPurseDirty: false,
     customTeamsMode: false,
     customSquadMode: false,
     modeId: 'mega',
@@ -649,7 +651,7 @@ function renderLobby() {
     <div class="lobby-hero">
       <div class="lobby-kicker">YASH · Multiverse Draft</div>
       <h1>Build Your Dream ${escapeHtml(cat.name)} Franchise</h1>
-      <p>Clean, fast mock auction room — manage your ₹ purse, balance roles & ${escapeHtml(cat.capLabel)} caps, bid against smart AI or friends, and simulate the League Championship.</p>
+      <p>Clean, fast mock auction room — manage your ₹ purse, build a balanced squad with no tier limits, bid against smart AI or friends, and simulate the Championship.</p>
     </div>
 
     <div class="lobby-grid">
@@ -822,11 +824,10 @@ function renderLobby() {
                   const customCount = cat.maxPlayersStrict === 2 ? 3 : 0;
                   const slotText = customCount > 0 ? `${customCount} per team` : `${fmt.minSquad}–${fmt.maxSquad} slots`;
                   const purseAmt = customCount > 0 ? Math.max(30, customCount * 10) : fmt.startingPurse;
-                  const capAmt = customCount > 0 ? Math.max(1, Math.round(customCount / 3)) : fmt.maxLegendaries;
                   return `
               <button type="button" class="option-card ${!isCustomFormat && l.formatId === fmt.id ? 'selected' : ''}" data-format="${fmt.id}">
                 <h4>${fmt.name}</h4>
-                <p>${slotText} · ${formatMoney(purseAmt)} · Max ${capAmt} ${escapeHtml(cat.capLabel)}</p>
+                <p>${slotText} · ${formatMoney(purseAmt)} · No Character Cap</p>
               </button>
             `;
                 }
@@ -837,10 +838,11 @@ function renderLobby() {
                 ? (() => {
                     const customActive = l.customSquadMode || l.squadSize > 0;
                     const customN = l.squadSize > 0 ? l.squadSize : 12;
+                    const customP = l.customPurse >= 5 ? l.customPurse : Math.max(30, customN * 10);
                     return `
               <button type="button" class="option-card ${customActive ? 'selected' : ''}" data-format="custom">
-                <h4>Custom (${customN} Slots)</h4>
-                <p>Any N characters/team · ${formatMoney(Math.max(30, customN * 10))} · Max ${Math.max(1, Math.round(customN / 3))} ${escapeHtml(cat.capLabel)}</p>
+                <h4 id="custom-format-title">Custom (${customN} Slots)</h4>
+                <p id="custom-format-sub">${customN} characters/team · ${formatMoney(customP)} Bid Purse · No Character Cap</p>
               </button>`;
                   })()
                 : ''
@@ -848,10 +850,20 @@ function renderLobby() {
           </div>
           ${
             cat.maxPlayersStrict !== 2 && (l.customSquadMode || l.squadSize > 0)
-              ? `<div style="display:flex;align-items:center;gap:8px;margin:-4px 0 12px;">
-                  <label for="inp-format-custom" style="font-size:0.78rem;font-weight:700;color:var(--text-secondary);white-space:nowrap;">Custom Characters (N):</label>
-                  <input id="inp-format-custom" class="input-text" type="number" min="1" max="100" style="max-width:120px;font-family:var(--font-mono);" value="${l.squadSize > 0 ? l.squadSize : 12}" placeholder="Any N (1-100)" />
-                </div>`
+              ? (() => {
+                  const customN = l.squadSize > 0 ? l.squadSize : 12;
+                  const customP = l.customPurse >= 5 ? l.customPurse : Math.max(30, customN * 10);
+                  return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:-4px 0 12px;">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <label for="inp-format-custom" style="font-size:0.78rem;font-weight:700;color:var(--text-secondary);white-space:nowrap;">Characters (N):</label>
+                    <input id="inp-format-custom" class="input-text" type="number" min="1" max="100" style="max-width:92px;font-family:var(--font-mono);" value="${customN}" placeholder="1-100" />
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <label for="inp-purse-custom" style="font-size:0.78rem;font-weight:700;color:var(--text-secondary);white-space:nowrap;">Bid Purse (₹ Cr):</label>
+                    <input id="inp-purse-custom" class="input-text" type="number" min="5" max="5000" step="5" style="max-width:104px;font-family:var(--font-mono);" value="${customP}" placeholder="e.g. 120" />
+                  </div>
+                </div>`;
+                })()
               : ''
           }
 
@@ -963,9 +975,32 @@ function renderLobby() {
     });
   });
 
+  const updateCustomFormatLabels = () => {
+    const n = appState.lobby.squadSize > 0 ? appState.lobby.squadSize : 12;
+    const p = appState.lobby.customPurse >= 5 ? appState.lobby.customPurse : Math.max(30, n * 10);
+    const tEl = document.getElementById('custom-format-title');
+    const sEl = document.getElementById('custom-format-sub');
+    if (tEl) tEl.textContent = `Custom (${n} Slots)`;
+    if (sEl) sEl.textContent = `${n} characters/team · ${formatMoney(p)} Bid Purse · No Character Cap`;
+  };
+
   document.getElementById('inp-format-custom')?.addEventListener('input', (e) => {
     const val = Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1)));
     appState.lobby.squadSize = val;
+    if (!appState.lobby.customPurseDirty) {
+      appState.lobby.customPurse = Math.max(30, val * 10);
+      const purseInp = document.getElementById('inp-purse-custom');
+      if (purseInp) purseInp.value = String(appState.lobby.customPurse);
+    }
+    updateCustomFormatLabels();
+  });
+
+  document.getElementById('inp-purse-custom')?.addEventListener('input', (e) => {
+    const raw = Number(e.target.value) || 0;
+    const val = Math.max(5, Math.min(5000, Math.round(raw * 100) / 100));
+    appState.lobby.customPurse = val;
+    appState.lobby.customPurseDirty = true;
+    updateCustomFormatLabels();
   });
 
   document.getElementById('btn-check-room')?.addEventListener('click', () => {
@@ -1024,12 +1059,17 @@ function renderLobby() {
         if (!appState.lobby.squadSize || appState.lobby.squadSize < 1) {
           appState.lobby.squadSize = 12;
         }
+        if (!appState.lobby.customPurseDirty || appState.lobby.customPurse < 5) {
+          appState.lobby.customPurse = Math.max(30, appState.lobby.squadSize * 10);
+        }
         renderLobby();
         document.getElementById('inp-format-custom')?.focus();
         return;
       }
       appState.lobby.customSquadMode = false;
       appState.lobby.squadSize = 0;
+      appState.lobby.customPurse = 0;
+      appState.lobby.customPurseDirty = false;
       appState.lobby.formatId = btn.dataset.format;
       renderLobby();
     });
@@ -1210,6 +1250,7 @@ async function handleLobbySubmit() {
       includeAi: l.includeAi,
       formatId: l.formatId,
       squadSize: l.squadSize,
+      customPurse: l.customPurse,
       modeId: l.modeId,
       humanFranchiseId: l.franchiseId,
       humanName: playerName,
@@ -1238,6 +1279,7 @@ async function handleLobbySubmit() {
         categoryId: l.categoryId,
         formatId: l.formatId,
         squadSize: l.squadSize,
+        customPurse: l.customPurse,
         modeId: l.modeId,
         franchiseCount: l.franchiseCount,
         includeAi: l.includeAi,
@@ -2159,9 +2201,8 @@ function renderAuctionFull() {
   const lot = st.currentLot;
   renderTopbarStatus();
 
-  // 1. Left Rail: Franchise Purse & Cap Tracker (No win rate shown during live play)
-  const capLabel = st.rules.capLabel || 'Leg.';
-  el.leagueCapPill.textContent = `${st.rules.minSquad}–${st.rules.maxSquad} Slots · Max ${st.rules.maxLegendaries} ${capLabel}`;
+  // 1. Left Rail: Franchise Purse & Squad Tracker (No tier caps or public ratings)
+  el.leagueCapPill.textContent = `${st.rules.minSquad}–${st.rules.maxSquad} Slots · Open Draft`;
   el.franchiseStandings.innerHTML = st.teams
     .map((team) => {
       const isLeading = lot?.highestBidderId === team.id;
@@ -2189,7 +2230,7 @@ function renderAuctionFull() {
           </div>
           <div class="purse-bar-track"><div class="purse-bar-fill ${purseClass}" style="width:${pursePct}%"></div></div>
           <div class="team-row-bottom">
-            <span>Squad: <strong style="color:${meetsMin ? 'var(--primary)' : 'var(--text-main)'}">${team.squad.length}/${st.rules.maxSquad}</strong> · ${escapeHtml(capLabel)}: ${team.legendaryCount}/${st.rules.maxLegendaries}</span>
+            <span>Squad: <strong style="color:${meetsMin ? 'var(--primary)' : 'var(--text-main)'}">${team.squad.length}/${st.rules.maxSquad}</strong> · Purse Ready</span>
             ${onBid > 0 ? `<span class="tag-lead">On Bid -${formatMoney(onBid)} → ${formatMoney(afterBidPurse)}</span>` : `<span>On Bid: ₹0</span>`}
           </div>
         </div>
@@ -2507,6 +2548,100 @@ function renderRightPanel() {
     const myTeam = st.teams.find((t) => t.id === appState.myTeamId) || st.teams[0];
     const analysis = analyzeSquad(myTeam, st.rules);
     const rolesList = st.rules.roles || [];
+    const safeRoles = [...new Set([...rolesList, ...myTeam.squad.map((m) => m.role).filter(Boolean)])];
+    if (!safeRoles.length) safeRoles.push('Squad');
+
+    const totalMax = Number(st.rules.maxSquad) || 10;
+    const baseRoles = rolesList.length ? rolesList : safeRoles;
+    const baseEach = Math.floor(totalMax / baseRoles.length);
+    const rem = totalMax % baseRoles.length;
+    const nomCapMap = new Map();
+    safeRoles.forEach((r, idx) => {
+      nomCapMap.set(r, idx < baseRoles.length ? baseEach + (idx < rem ? 1 : 0) : 0);
+    });
+
+    const roleBuckets = new Map(safeRoles.map((r) => [r, []]));
+    myTeam.squad.forEach((mon) => {
+      const r = mon.role || safeRoles[0];
+      if (!roleBuckets.has(r)) roleBuckets.set(r, []);
+      roleBuckets.get(r).push(mon);
+    });
+
+    let freeLeft = Math.max(0, totalMax - myTeam.squad.length);
+    const roleSectionsHtml = safeRoles
+      .map((roleName) => {
+        const inRole = roleBuckets.get(roleName) || [];
+        const nomCap = nomCapMap.get(roleName) || 0;
+        const wantedEmpty = Math.max(0, nomCap - inRole.length);
+        const activeBlank = Math.min(wantedEmpty, freeLeft);
+        freeLeft -= activeBlank;
+        const disabledSlots = wantedEmpty - activeBlank;
+        const extraCount = nomCap > 0 ? Math.max(0, inRole.length - nomCap) : 0;
+        const showZeroCapBlank = nomCap === 0 && inRole.length === 0;
+        const remainingTotal = Math.max(0, totalMax - myTeam.squad.length);
+
+        const signedRowsHtml = inRole
+          .map((mon, idx) => {
+            const refund = roundCr(Math.max(0.1, (mon.pricePaid || mon.basePrice || 0.5) * 0.5));
+            const isOverflow = nomCap > 0 && idx >= nomCap;
+            return `
+              <div class="squad-mon-row" data-inspect-dex="${mon.dex}" style="cursor:pointer;">
+                <div class="squad-mon-left">
+                  <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
+                  <div>
+                    <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''} ${mon.isLegendary ? '★' : ''} ${isOverflow ? '<span class="squad-extra-pill">+Extra</span>' : ''}</div>
+                    <div class="squad-mon-sub">${mon.types.join('/')} · ${escapeHtml(mon.role || roleName)}</div>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                  <div class="squad-mon-price">${formatMoney(mon.pricePaid)}${mon.retained ? ' (R)' : ''}</div>
+                  ${
+                    st.phase === 'AUCTION'
+                      ? `<button type="button" class="btn-sell-mon" data-sell-dex="${mon.dex}" title="Sell back to pool for +${formatMoney(refund)}">💸 Sell</button>`
+                      : ''
+                  }
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        const blankRowsHtml = Array.from({ length: activeBlank }, () =>
+          `<div class="squad-slot-blank">Open ${escapeHtml(roleName)} Slot</div>`
+        ).join('');
+
+        const disabledRowsHtml = Array.from({ length: disabledSlots }, () =>
+          `<div class="squad-slot-disabled">Slot Disabled (Used by Extra Signing)</div>`
+        ).join('');
+
+        const zeroCapHtml = showZeroCapBlank
+          ? remainingTotal > 0
+            ? `<div class="squad-slot-blank">Open ${escapeHtml(roleName)} Slot</div>`
+            : `<div class="squad-slot-disabled">Slot Disabled (Squad Cap Full)</div>`
+          : '';
+
+        const countLabel = extraCount > 0
+          ? `${inRole.length}/${nomCap} (+${extraCount} Extra)`
+          : nomCap > 0
+            ? `${inRole.length}/${nomCap}`
+            : `${inRole.length}`;
+
+        return `
+          <div class="squad-role-group">
+            <div class="squad-role-header">
+              <span>${escapeHtml(roleName)}</span>
+              <span class="squad-role-count ${extraCount > 0 ? 'overflow' : ''}">${countLabel}</span>
+            </div>
+            <div class="squad-role-slots">
+              ${signedRowsHtml}
+              ${blankRowsHtml}
+              ${disabledRowsHtml}
+              ${zeroCapHtml}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
 
     el.rightPanelBody.innerHTML = `
       <div class="synergy-card">
@@ -2515,11 +2650,12 @@ function renderRightPanel() {
             ${renderTeamBadgeHtml(myTeam, st.rules.categoryId || 'pokemon', 26)}
             <strong style="font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(myTeam.name)} Squad</strong>
           </div>
+          ${analysis.balancedRoster ? '<span class="balanced-badge">⚖️ Balanced Bonus</span>' : ''}
         </div>
         <div class="synergy-metrics">
           <div class="metric-mini"><strong>${myTeam.squad.length}</strong><span>Signed</span></div>
           <div class="metric-mini"><strong>${analysis.offensiveCoverageCount}/18</strong><span>Synergy</span></div>
-          <div class="metric-mini"><strong>${myTeam.squad.length}/${st.rules.minSquad}</strong><span>Min Squad</span></div>
+          <div class="metric-mini"><strong>${myTeam.squad.length}/${st.rules.maxSquad}</strong><span>Squad Cap</span></div>
         </div>
         <div style="font-size:0.68rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Role Coverage</div>
         <div class="role-checklist">
@@ -2533,36 +2669,7 @@ function renderRightPanel() {
       </div>
 
       <div class="squad-mini-list">
-        ${
-          myTeam.squad.length > 0
-            ? myTeam.squad
-                .map(
-                  (mon) => {
-                    const refund = roundCr(Math.max(0.1, (mon.pricePaid || mon.basePrice || 0.5) * 0.5));
-                    return `
-              <div class="squad-mon-row" data-inspect-dex="${mon.dex}" style="cursor:pointer;">
-                <div class="squad-mon-left">
-                  <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
-                  <div>
-                    <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''} ${mon.isLegendary ? '★' : ''}</div>
-                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role}</div>
-                  </div>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                  <div class="squad-mon-price">${formatMoney(mon.pricePaid)}${mon.retained ? ' (R)' : ''}</div>
-                  ${
-                    st.phase === 'AUCTION'
-                      ? `<button type="button" class="btn-sell-mon" data-sell-dex="${mon.dex}" title="Sell back to pool for +${formatMoney(refund)}">💸 Sell</button>`
-                      : ''
-                  }
-                </div>
-              </div>
-            `;
-                  }
-                )
-                .join('')
-            : `<div style="text-align:center;color:var(--text-muted);font-size:0.84rem;padding:24px 10px;">Your squad is empty. Place a bid to make your first signing!</div>`
-        }
+        ${roleSectionsHtml}
       </div>
     `;
     el.rightPanelBody.querySelectorAll('[data-sell-dex]').forEach((btn) => {

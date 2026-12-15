@@ -79,6 +79,13 @@ export function analyzeSquad(team, rules) {
   });
   const sortedByPrice = [...squad].sort((a, b) => (b.pricePaid || 0) - (a.pricePaid || 0));
 
+  const roleCounts = rolesList.map((r) => squad.filter((m) => m.role === r).length);
+  const allRolesEqual =
+    rolesList.length > 0 &&
+    roleCounts.every((c) => c > 0) &&
+    Math.max(...roleCounts) - Math.min(...roleCounts) <= 1;
+  const balanceBonus = allRolesEqual ? 3 : 0;
+
   const meetsMin = squad.length >= (rules?.minSquad || 6);
   const starTierAvg = squad.reduce((acc, m) => acc + Math.pow(Math.max(1, (m.ovr || 75) - 65) / 10, 1.45), 0) / squad.length;
   const roleBonus = rolesCovered.length * 3.5;
@@ -89,7 +96,7 @@ export function analyzeSquad(team, rules) {
 
   const powerScore = Math.max(
     10,
-    Math.min(99, Math.round(avgOvr * 0.62 + starTierAvg * 4.2 + roleBonus + coverageBonus - missingRolePenalty - weaknessPenalty - minPenalty))
+    Math.min(99, Math.round(avgOvr * 0.62 + starTierAvg * 4.2 + roleBonus + coverageBonus + balanceBonus - missingRolePenalty - weaknessPenalty - minPenalty))
   );
 
   return {
@@ -99,6 +106,7 @@ export function analyzeSquad(team, rules) {
     missingRoles,
     offensiveCoverageCount,
     sharedWeaknesses,
+    balancedRoster: allRolesEqual,
     powerScore,
     meetsMin,
     bestValueMon: sortedByValue[0] || null,

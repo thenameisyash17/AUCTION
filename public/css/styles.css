@@ -3803,3 +3803,82 @@ kbd {
     text-overflow: ellipsis;
   }
 }
+
+.squad-role-group {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+.squad-role-group:first-child {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+
+.squad-role-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.squad-role-count {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.squad-role-count.overflow {
+  color: var(--gold);
+  border-color: rgba(245, 196, 81, 0.35);
+}
+
+.squad-role-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.squad-slot-blank {
+  padding: 7px 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.squad-slot-disabled {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+  font-size: 0.71rem;
+  color: rgba(255, 255, 255, 0.28);
+  text-decoration: line-through;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.squad-extra-pill {
+  font-size: 0.64rem;
+  color: var(--gold);
+  border: 1px solid rgba(245, 196, 81, 0.35);
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-left: 4px;
+}
+
+.balanced-badge {
+  font-size: 0.68rem;
+  color: var(--emerald);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 3px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}

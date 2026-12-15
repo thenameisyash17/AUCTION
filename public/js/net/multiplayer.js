@@ -7,11 +7,11 @@ export class MultiplayerClient {
     this.onError = null;
   }
 
-  async createRoom({ hostName, franchiseId, franchiseName, emblemDex, categoryId, formatId, squadSize, modeId, franchiseCount, includeAi }) {
+  async createRoom({ hostName, franchiseId, franchiseName, emblemDex, categoryId, formatId, squadSize, customPurse, modeId, franchiseCount, includeAi }) {
     const res = await fetch('/api/rooms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hostName, franchiseId, franchiseName, emblemDex, categoryId, formatId, squadSize, modeId, franchiseCount, includeAi }),
+      body: JSON.stringify({ hostName, franchiseId, franchiseName, emblemDex, categoryId, formatId, squadSize, customPurse, modeId, franchiseCount, includeAi }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to create room');
