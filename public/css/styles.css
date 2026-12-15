@@ -2960,6 +2960,10 @@ select option {
   pointer-events: none;
   overflow: hidden;
   background: #070A10;
+  contain: strict;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .universe-backdrop .ub-hero-bg {
@@ -2967,13 +2971,16 @@ select option {
   inset: 0;
   background-size: cover;
   background-position: center 22%;
-  filter: saturate(122%) brightness(0.90);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
 }
 
 .universe-backdrop .ub-scene {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
 }
 
 .universe-backdrop .ub-float {
@@ -2983,7 +2990,8 @@ select option {
   background-repeat: no-repeat;
   -webkit-mask-image: radial-gradient(ellipse at center, #000 38%, rgba(0, 0, 0, 0.58) 58%, transparent 76%);
   mask-image: radial-gradient(ellipse at center, #000 38%, rgba(0, 0, 0, 0.58) 58%, transparent 76%);
-  filter: saturate(128%) contrast(1.06);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
 }
 
 .universe-backdrop .ub-float-0 {
@@ -3086,6 +3094,8 @@ select option {
   border: 1px solid rgba(255, 255, 255, 0.44) !important;
   border-radius: 22px !important;
   color: #FFFFFF !important;
+  transform: translate3d(0, 0, 0);
+  contain: layout style;
   box-shadow:
     inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.56),
     inset -1px -1px 1px rgba(255, 255, 255, 0.18),
@@ -3481,7 +3491,11 @@ kbd {
   border-radius: 16px !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, filter 0.15s ease, background 0.15s ease !important;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease !important;
 }
 
 .btn-header,
@@ -3576,8 +3590,8 @@ kbd {
 .franchise-option:hover,
 .pool-card:hover,
 .quiz-opt-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  filter: brightness(1.12);
+  transform: translate3d(0, -1px, 0);
+  opacity: 0.96;
 }
 
 .btn-header:active,
@@ -3591,7 +3605,7 @@ kbd {
 .option-card:active,
 .franchise-option:active,
 .quiz-opt-btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translate3d(0, 0, 0) scale(0.97);
 }
 
 /* =========================================================
