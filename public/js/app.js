@@ -435,7 +435,7 @@ function renderTeamBadgeHtml(team, catId = 'pokemon', size = 28, extraClass = ''
   const emblemItem = team?.emblemDex ? cat.pool.find((p) => p.dex === Number(team.emblemDex)) : null;
   if (emblemItem) {
     const isPoke = cat.id === 'pokemon' || cat.id === 'pokemon_battle';
-    return `<span class="team-avatar ${isPoke ? 'is-pokemon' : ''} ${extraClass}" style="width:${size}px;height:${size}px;border-color:${color};" title="${escapeHtml(name)} · ${escapeHtml(emblemItem.name)} (OVR ${emblemItem.ovr})"><img ${buildImgAttrs(emblemItem, cat.id)} alt="${escapeHtml(name)}" /></span>`;
+    return `<span class="team-avatar ${isPoke ? 'is-pokemon' : ''} ${extraClass}" style="width:${size}px;height:${size}px;border-color:${color};" title="${escapeHtml(name)} · ${escapeHtml(emblemItem.name)}"><img ${buildImgAttrs(emblemItem, cat.id)} alt="${escapeHtml(name)}" /></span>`;
   }
   return `<div class="team-badge ${extraClass}" style="width:${size}px;height:${size}px;font-size:${Math.max(10, Math.round(size * 0.36))}px;background:${color}">${escapeHtml(short)}</div>`;
 }
@@ -587,7 +587,7 @@ function switchView(nextView) {
 }
 
 function renderTopbarStatus() {
-  el.btnPowerRates?.classList.toggle('hidden', !isYashAdmin());
+  el.btnPowerRates?.classList.add('hidden');
   const activeCatId =
     appState.view === 'LOBBY'
       ? (appState.playMode === 'join' ? (appState.lobby.joinCategoryId || appState.lobby.categoryId) : appState.lobby.categoryId)
@@ -783,7 +783,7 @@ function renderLobby() {
           <div class="field-group" style="flex:1;min-width:0;">
             <label for="inp-franchise-name">
               Modify Franchise Name
-              ${selectedEmblemItem ? `<span class="emblem-caption">· ${escapeHtml(selectedEmblemItem.name)}${isYashAdmin() ? ` (OVR ${selectedEmblemItem.ovr})` : ''}</span>` : ''}
+              ${selectedEmblemItem ? `<span class="emblem-caption">· ${escapeHtml(selectedEmblemItem.name)}</span>` : ''}
             </label>
             <input id="inp-franchise-name" class="input-text" maxlength="28" value="${escapeHtml(l.franchiseName)}" placeholder="${escapeHtml(selectedBase.name)}" />
           </div>
@@ -1666,7 +1666,7 @@ function renderPersonalWinRateBanner() {
   el.personalWinrateBanner.innerHTML = `
     <div style="display:flex;align-items:center;gap:8px;min-width:0;">
       ${myTeam ? renderTeamBadgeHtml(myTeam, catId, 24) : ''}
-      <span>🎯 <strong>Signed:</strong> <strong>${escapeHtml(p.monName)}</strong> (${formatMoney(p.pricePaid)})${isYashAdmin() ? ` · Your Win Rate: <strong style="font-family:var(--font-mono);color:#4ADE80;">${p.winProb}%</strong> (Rank #${p.rank})` : ''}</span>
+      <span>🎯 <strong>Signed:</strong> <strong>${escapeHtml(p.monName)}</strong> (${formatMoney(p.pricePaid)})</span>
     </div>
     <span class="personal-winrate-timer">${secLeft}s</span>
   `;
@@ -2217,7 +2217,6 @@ function renderAuctionFull() {
       isYashAdmin()
         ? `<div class="up-next-strip">
       <button id="btn-view-upcoming" class="btn-pot-pill" type="button">⏳ Upcoming (${st.queue.length})</button>
-      <button id="btn-view-rates" class="btn-pot-pill" type="button">⚡ Power Rates</button>
     </div>`
         : ''
     }
@@ -2264,14 +2263,6 @@ function renderAuctionFull() {
           </div>
         </div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;">
-          ${
-            isYashAdmin()
-              ? `<div class="ovr-badge">
-            <span class="ovr-num">${mon.ovr}</span>
-            <span class="ovr-lbl">OVR · ${mon.bst}</span>
-          </div>`
-              : ''
-          }
           <div class="mon-card-actions">
             <button id="btn-mon-details" class="btn-details-pill" style="margin-top:0;" type="button">Full Details</button>
             <div class="react-anchor">
@@ -2524,10 +2515,9 @@ function renderRightPanel() {
             ${renderTeamBadgeHtml(myTeam, st.rules.categoryId || 'pokemon', 26)}
             <strong style="font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(myTeam.name)} Squad</strong>
           </div>
-          ${isYashAdmin() ? `<span class="badge-muted" style="color:var(--blue);background:var(--blue-soft);">Power ${analysis.powerScore}</span>` : ''}
         </div>
         <div class="synergy-metrics">
-          ${isYashAdmin() ? `<div class="metric-mini"><strong>${analysis.avgOvr || '--'}</strong><span>Avg OVR</span></div>` : `<div class="metric-mini"><strong>${myTeam.squad.length}</strong><span>Signed</span></div>`}
+          <div class="metric-mini"><strong>${myTeam.squad.length}</strong><span>Signed</span></div>
           <div class="metric-mini"><strong>${analysis.offensiveCoverageCount}/18</strong><span>Synergy</span></div>
           <div class="metric-mini"><strong>${myTeam.squad.length}/${st.rules.minSquad}</strong><span>Min Squad</span></div>
         </div>
@@ -2555,7 +2545,7 @@ function renderRightPanel() {
                   <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
                   <div>
                     <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''} ${mon.isLegendary ? '★' : ''}</div>
-                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role}${isYashAdmin() ? ` · OVR ${mon.ovr}` : ''}</div>
+                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role}</div>
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -2591,56 +2581,80 @@ function renderRightPanel() {
   }
 
   if (appState.activeRightTab === 'teams') {
-    const inspectId = appState.selectedInspectTeamId || st.teams[0].id;
-    const target = st.teams.find((t) => t.id === inspectId) || st.teams[0];
-    const analysis = analyzeSquad(target, st.rules);
+    const inspectId = appState.selectedInspectTeamId || '__ALL__';
+    const isAllPlayers = inspectId === '__ALL__';
+    const target = isAllPlayers ? st.teams[0] : (st.teams.find((t) => t.id === inspectId) || st.teams[0]);
+    const renderSquadRows = (teamObj) =>
+      teamObj.squad.length > 0
+        ? teamObj.squad
+            .map(
+              (mon) => `
+          <div class="squad-mon-row">
+            <div class="squad-mon-left">
+              <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
+              <div>
+                <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''}</div>
+                <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role}</div>
+              </div>
+            </div>
+            <div class="squad-mon-price">${formatMoney(mon.pricePaid)}</div>
+          </div>
+        `
+            )
+            .join('')
+        : `<div style="text-align:center;color:var(--text-muted);font-size:0.78rem;padding:12px;">No signings yet</div>`;
 
     el.rightPanelBody.innerHTML = `
       <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;">
+        <button type="button" class="pool-filter-btn ${isAllPlayers ? 'active' : ''}" data-pick-inspect="__ALL__" style="padding:4px 8px;font-size:0.7rem;">👥 All Players</button>
         ${st.teams
           .map(
-            (t) => `<button type="button" class="pool-filter-btn ${t.id === target.id ? 'active' : ''}" data-pick-inspect="${t.id}" style="padding:4px 8px;font-size:0.7rem;">${escapeHtml(t.ownerName || t.name)} (${t.squad.length})</button>`
+            (t) => `<button type="button" class="pool-filter-btn ${!isAllPlayers && t.id === target.id ? 'active' : ''}" data-pick-inspect="${t.id}" style="padding:4px 8px;font-size:0.7rem;">${escapeHtml(t.ownerName || t.name)} (${t.squad.length})</button>`
           )
           .join('')}
       </div>
       <select id="sel-inspect-team" class="select-input">
+        <option value="__ALL__" ${isAllPlayers ? 'selected' : ''}>👥 All Players — Who Bought Whom</option>
         ${st.teams
           .map(
-            (t) => `<option value="${t.id}" ${t.id === target.id ? 'selected' : ''}>${escapeHtml(t.ownerName || t.name)} · ${escapeHtml(t.name)} (${t.squad.length} bought · ${formatMoney(t.purse)})</option>`
+            (t) => `<option value="${t.id}" ${!isAllPlayers && t.id === target.id ? 'selected' : ''}>${escapeHtml(t.ownerName || t.name)} · ${escapeHtml(t.name)} (${t.squad.length} bought · ${formatMoney(t.purse)})</option>`
           )
           .join('')}
       </select>
-      <div class="synergy-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.84rem;gap:8px;">
-          <span style="display:flex;align-items:center;gap:7px;">
-            ${renderTeamBadgeHtml(target, st.rules.categoryId || 'pokemon', 24)}
-            <span>Manager: <strong>${escapeHtml(target.ownerName)}</strong></span>
-          </span>
-          <span>${isYashAdmin() ? `Power: <strong style="color:var(--blue)">${analysis.powerScore}</strong>` : `Signed: <strong>${target.squad.length}</strong>`}</span>
-        </div>
-      </div>
-      <div class="squad-mini-list">
-        ${
-          target.squad.length > 0
-            ? target.squad
+      ${
+        isAllPlayers
+          ? `<div class="squad-mini-list" style="margin-top:8px;">
+              ${st.teams
                 .map(
-                  (mon) => `
-              <div class="squad-mon-row">
-                <div class="squad-mon-left">
-                  <img class="squad-mon-thumb" ${buildImgAttrs(mon, st.rules.categoryId || 'pokemon')} alt="${escapeHtml(mon.name)}" />
-                  <div>
-                    <div class="squad-mon-name">${escapeHtml(mon.name)} ${mon.shiny ? '✨' : ''}</div>
-                    <div class="squad-mon-sub">${mon.types.join('/')} · ${mon.role}${isYashAdmin() ? ` · OVR ${mon.ovr}` : ''}</div>
+                  (tm) => `
+                <div class="synergy-card" style="padding:9px 10px;margin-bottom:8px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;gap:6px;margin-bottom:6px;">
+                    <span style="display:flex;align-items:center;gap:6px;">
+                      ${renderTeamBadgeHtml(tm, st.rules.categoryId || 'pokemon', 22)}
+                      <strong>${escapeHtml(tm.ownerName || tm.name)}</strong>
+                      <span style="color:var(--text-muted);font-size:0.72rem;">(${escapeHtml(tm.name)})</span>
+                    </span>
+                    <span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--primary);">${tm.squad.length} bought · ${formatMoney(tm.purse)}</span>
                   </div>
+                  ${renderSquadRows(tm)}
                 </div>
-                <div class="squad-mon-price">${formatMoney(mon.pricePaid)}</div>
-              </div>
-            `
+              `
                 )
-                .join('')
-            : `<div style="text-align:center;color:var(--text-muted);font-size:0.82rem;padding:20px;">No signings yet</div>`
-        }
-      </div>
+                .join('')}
+            </div>`
+          : `<div class="synergy-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.84rem;gap:8px;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  ${renderTeamBadgeHtml(target, st.rules.categoryId || 'pokemon', 24)}
+                  <span>Player: <strong>${escapeHtml(target.ownerName || target.name)}</strong> (${escapeHtml(target.name)})</span>
+                </span>
+                <span>Signed: <strong>${target.squad.length}</strong></span>
+              </div>
+            </div>
+            <div class="squad-mini-list">
+              ${renderSquadRows(target)}
+            </div>`
+      }
     `;
 
     document.getElementById('sel-inspect-team')?.addEventListener('change', (e) => {
@@ -3081,7 +3095,7 @@ function openDetailsModal(mon, categoryId = 'pokemon', opts = {}) {
           ${mon.isLegendary ? `<span class="legend-pill">★ ${escapeHtml((rules.capLabel || 'LEGEND').toUpperCase())}</span>` : ''}
         </div>
         <div style="font-size:0.84rem;color:var(--text-secondary);">
-          ${isYashAdmin() ? `<strong>OVR ${mon.ovr}</strong> (Total ${mon.bst}) · ` : ''}Base: <strong>${formatMoney(mon.basePrice)}</strong>
+          Base: <strong>${formatMoney(mon.basePrice)}</strong>
           ${opts.statusLabel ? ` · <span style="color:var(--blue);font-weight:700;">${escapeHtml(opts.statusLabel)}</span>` : ''}
         </div>
       </div>
@@ -3201,17 +3215,19 @@ function buildPoolCatalog() {
 
 function renderPoolModalBody() {
   const { cat, items, upcomingItems, inAuction } = buildPoolCatalog();
-  const showPower = isYashAdmin();
-  if (!showPower && (appState.poolFilter === 'rates' || appState.poolFilter === 'upcoming')) {
+  const showUpcoming = isYashAdmin();
+  if (!showUpcoming && appState.poolFilter === 'upcoming') {
+    appState.poolFilter = 'all';
+  }
+  if (appState.poolFilter === 'rates') {
     appState.poolFilter = 'all';
   }
   const q = appState.poolSearch.trim().toLowerCase();
-  const isRatesMode = showPower && appState.poolFilter === 'rates';
-  const isUpcomingMode = showPower && appState.poolFilter === 'upcoming' && inAuction;
+  const isUpcomingMode = showUpcoming && appState.poolFilter === 'upcoming' && inAuction;
 
   const sourceList = isUpcomingMode ? upcomingItems : items;
   let filtered = sourceList.filter((entry) => {
-    if (!isRatesMode && !isUpcomingMode && appState.poolFilter !== 'all' && entry.status !== appState.poolFilter) return false;
+    if (!isUpcomingMode && appState.poolFilter !== 'all' && entry.status !== appState.poolFilter) return false;
     if (q) {
       const hay = `${entry.mon.name} ${entry.mon.role} ${entry.mon.types.join(' ')} ${entry.mon.region}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -3219,23 +3235,16 @@ function renderPoolModalBody() {
     return true;
   });
 
-  if (isRatesMode) {
-    filtered = [...filtered].sort((a, b) => b.powerRate - a.powerRate || (b.mon.ovr || 0) - (a.mon.ovr || 0));
-  }
-
-  el.poolModalTitle.textContent = isRatesMode
-    ? `${cat.icon} ${cat.name} — Character Power Rates (${filtered.length})`
-    : isUpcomingMode
-      ? `${cat.icon} Upcoming Auction Queue (${filtered.length} Waiting)`
-      : `${cat.icon} ${cat.name} — All Characters (${filtered.length})`;
+  el.poolModalTitle.textContent = isUpcomingMode
+    ? `${cat.icon} Upcoming Auction Queue (${filtered.length} Waiting)`
+    : `${cat.icon} ${cat.name} — All Characters (${filtered.length})`;
 
   el.poolModalBody.innerHTML = `
     <div class="pool-toolbar">
       <input id="inp-pool-search" class="input-text" placeholder="Search name, role, trait, region..." value="${escapeHtml(appState.poolSearch)}" />
       <div class="pool-filters">
         <button class="pool-filter-btn ${appState.poolFilter === 'all' ? 'active' : ''}" data-pfilter="all" type="button">All (${items.length})</button>
-        ${showPower ? `<button class="pool-filter-btn ${appState.poolFilter === 'rates' ? 'active' : ''}" data-pfilter="rates" type="button">⚡ Power Rates</button>` : ''}
-        ${showPower && inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'upcoming' ? 'active' : ''}" data-pfilter="upcoming" type="button">⏳ Upcoming (${upcomingItems.length})</button>` : ''}
+        ${showUpcoming && inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'upcoming' ? 'active' : ''}" data-pfilter="upcoming" type="button">⏳ Upcoming (${upcomingItems.length})</button>` : ''}
         <button class="pool-filter-btn ${appState.poolFilter === 'avail' ? 'active' : ''}" data-pfilter="avail" type="button">Available</button>
         ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'sold' ? 'active' : ''}" data-pfilter="sold" type="button">Sold</button>` : ''}
         ${inAuction ? `<button class="pool-filter-btn ${appState.poolFilter === 'unsold' ? 'active' : ''}" data-pfilter="unsold" type="button">Unsold</button>` : ''}
@@ -3245,9 +3254,8 @@ function renderPoolModalBody() {
       ${
         filtered.length > 0
           ? filtered
-              .map((entry) => {
-                const barColor = entry.powerRate >= 85 ? '#16A34A' : entry.powerRate >= 65 ? '#2563EB' : '#D97706';
-                return `
+              .map(
+                (entry) => `
         <button type="button" class="pool-card" data-pool-dex="${entry.mon.dex}">
           <img
             class="pool-thumb"
@@ -3257,19 +3265,13 @@ function renderPoolModalBody() {
           <div style="min-width:0;width:100%;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
               <span style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(entry.mon.name)} ${entry.mon.isLegendary ? '★' : ''}</span>
-              ${showPower ? `<strong style="font-family:var(--font-mono);font-size:0.74rem;color:${barColor};flex-shrink:0;">${entry.powerRate}%</strong>` : ''}
             </div>
-            <div style="font-size:0.71rem;color:var(--text-muted);">${escapeHtml(entry.mon.role)}${showPower ? ` · OVR ${entry.mon.ovr}` : ` · ${formatMoney(entry.mon.basePrice)}`}</div>
-            ${
-              isRatesMode
-                ? `<div class="rate-bar-track"><div class="rate-bar-fill" style="width:${entry.powerRate}%;background:${barColor};"></div></div>`
-                : ''
-            }
+            <div style="font-size:0.71rem;color:var(--text-muted);">${escapeHtml(entry.mon.role)} · ${formatMoney(entry.mon.basePrice)}</div>
             <span class="status-tag ${entry.status}">${escapeHtml(entry.label)}</span>
           </div>
         </button>
-      `;
-              })
+      `
+              )
               .join('')
           : `<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--text-muted);font-size:0.85rem;">No characters match this filter yet.</div>`
       }
@@ -3298,7 +3300,7 @@ function renderPoolModalBody() {
   el.poolModalBody.querySelectorAll('[data-pool-dex]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = sourceList.find((it) => it.mon.dex === Number(btn.dataset.poolDex));
-      if (target) openDetailsModal(target.mon, cat.id, { statusLabel: showPower ? `${target.label} · Power Rate ${target.powerRate}%` : target.label });
+      if (target) openDetailsModal(target.mon, cat.id, { statusLabel: target.label });
     });
   });
 }
@@ -3778,36 +3780,7 @@ async function boot() {
 
   brandEl.addEventListener('click', () => {
     if (appState.view !== 'AUCTION' || !isYashAdmin()) return;
-    tapCount += 1;
-    clearTimeout(settleTimer);
-    if (tapCount >= 3) {
-      tapCount = 0;
-      toggleAnalytics();
-      return;
-    }
-    if (tapCount === 2) {
-      settleTimer = setTimeout(() => {
-        tapCount = 0;
-        toggleAnalytics();
-      }, 260);
-      return;
-    }
-    settleTimer = setTimeout(() => {
-      tapCount = 0;
-    }, 650);
-  });
-
-  brandEl.addEventListener('pointerdown', () => {
-    if (appState.view !== 'AUCTION' || !isYashAdmin()) return;
-    clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => {
-      tapCount = 0;
-      toggleAnalytics();
-    }, 550);
-  });
-
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) => {
-    brandEl.addEventListener(evt, () => clearTimeout(holdTimer));
+    toggleAnalytics();
   });
 
   document.addEventListener('click', (e) => {
