@@ -561,7 +561,7 @@ function updateUniverseBackdrop(catId = 'pokemon') {
     .join('');
   const accent = cat.franchises?.[0]?.color || '#2563EB';
   const accent2 = cat.franchises?.[1]?.color || '#7C3AED';
-  host.innerHTML = `<div class="ub-grid">${tiles}</div><div class="ub-tint" style="background:radial-gradient(1100px 650px at 18% 12%, ${accent}44, transparent 62%), radial-gradient(950px 600px at 84% 18%, ${accent2}38, transparent 60%), linear-gradient(180deg, rgba(6,11,24,0.22) 0%, rgba(8,14,32,0.44) 100%)"></div>`;
+  host.innerHTML = `<div class="ub-grid">${tiles}</div><div class="ub-tint" style="background:radial-gradient(1100px 650px at 18% 12%, ${accent}52, transparent 62%), radial-gradient(950px 600px at 84% 18%, ${accent2}42, transparent 60%), linear-gradient(180deg, rgba(6,10,20,0.18) 0%, rgba(6,10,20,0.34) 100%)"></div>`;
 }
 
 function switchView(nextView) {
@@ -788,10 +788,14 @@ function renderLobby() {
               (c) => `
               <button type="button" class="option-card ${c.maxPlayersStrict === 2 ? 'is-duel-card' : ''} ${l.categoryId === c.id ? 'selected' : ''}" data-category="${c.id}">
                 <h4>${c.icon} ${escapeHtml(c.name)}</h4>
-                <p>${escapeHtml(c.tagline)}</p>
+                <span class="cat-badge-mini">${c.isQuiz ? 'Quiz' : c.maxPlayersStrict === 2 ? '1v1' : c.pool.length}</span>
               </button>
             `
             ).join('')}
+          </div>
+          <div class="cat-active-summary">
+            <span>${cat.icon} <strong>${escapeHtml(cat.name)}</strong></span>
+            <span class="cat-active-tag">${escapeHtml(cat.tagline)}</span>
           </div>
 
           <div class="section-title"><span>Squad Format</span></div>
@@ -1933,7 +1937,7 @@ function renderBattleArena() {
                 </div>
                 <div style="display:flex;justify-content:space-between;font-size:0.71rem;color:var(--text-secondary);">
                   <span>DMG ${mv.baseDmg} · -${mv.powerCost}% PWR</span>
-                  <strong style="font-family:var(--font-mono);color:${mv.usesLeft === 0 ? '#DC2626' : '#0F172A'};">${mv.usesLeft}/${mv.maxUses} left</strong>
+                  <strong style="font-family:var(--font-mono);color:${mv.usesLeft === 0 ? 'var(--red)' : 'var(--text-main)'};">${mv.usesLeft}/${mv.maxUses} left</strong>
                 </div>
               </button>
             `;
@@ -2111,7 +2115,7 @@ function renderAuctionFull() {
           </div>
           <div class="purse-bar-track"><div class="purse-bar-fill ${purseClass}" style="width:${pursePct}%"></div></div>
           <div class="team-row-bottom">
-            <span>Squad: <strong style="color:${meetsMin ? '#15803D' : '#0F172A'}">${team.squad.length}/${st.rules.maxSquad}</strong> · ${escapeHtml(capLabel)}: ${team.legendaryCount}/${st.rules.maxLegendaries}</span>
+            <span>Squad: <strong style="color:${meetsMin ? 'var(--primary)' : 'var(--text-main)'}">${team.squad.length}/${st.rules.maxSquad}</strong> · ${escapeHtml(capLabel)}: ${team.legendaryCount}/${st.rules.maxLegendaries}</span>
             ${onBid > 0 ? `<span class="tag-lead">On Bid -${formatMoney(onBid)} → ${formatMoney(afterBidPurse)}</span>` : `<span>On Bid: ₹0</span>`}
           </div>
         </div>
@@ -2121,25 +2125,13 @@ function renderAuctionFull() {
 
   if (!lot) return;
 
-  // 2. Pot Header + Up Next + Role Scarcity Alert
-  const upNext = st.queue.slice(0, 3);
-  const scarcity = getPoolScarcity(st);
-  const roleRem = scarcity[lot.pokemon.role] || 0;
-  const scarcityLabel = roleRem <= 4 ? `Only ${roleRem} ${lot.pokemon.role}s left in pool` : `${roleRem} ${lot.pokemon.role}s remaining`;
-
+  // 2. Pot Header (clean 1-line bar)
   el.potHeader.innerHTML = `
     <div class="pot-badge">
-      <span>${lot.isAccelerated ? '⚡ Accelerated Unsold Round' : escapeHtml(lot.potName)}</span>
-      <span style="opacity:0.65;">| Base ${formatMoney(lot.basePrice)}</span>
-      <span class="scarcity-chip">${scarcityLabel}</span>
+      <span>${lot.isAccelerated ? '⚡ Accelerated Round' : escapeHtml(lot.potName)}</span>
+      <span style="opacity:0.75;">· Base ${formatMoney(lot.basePrice)}</span>
     </div>
     <div class="up-next-strip">
-      <span>Up Next:</span>
-      ${
-        upNext.length > 0
-          ? upNext.map((q) => `<span class="up-next-chip">${escapeHtml(q.pokemon.name)}</span>`).join('')
-          : '<span class="up-next-chip">Final Lots</span>'
-      }
       <button id="btn-view-upcoming" class="btn-pot-pill" type="button">⏳ Upcoming (${st.queue.length})</button>
       ${isYashAdmin() ? `<button id="btn-view-rates" class="btn-pot-pill" type="button">⚡ Power Rates</button>` : ''}
     </div>
@@ -2223,22 +2215,6 @@ function renderAuctionFull() {
           <span>${escapeHtml(mLabels[1])}</span>
           <strong>${escapeHtml(mon.signatureMove)}</strong>
         </div>
-      </div>
-
-      <div class="stat-bars">
-        ${statEntries
-          .map(
-            ([lbl, val, color]) => `
-          <div class="stat-row">
-            <span class="stat-lbl">${lbl}</span>
-            <div class="stat-track">
-              <div class="stat-fill" style="width:${Math.min(100, Math.round((val / 160) * 100))}%;background:${color}"></div>
-            </div>
-            <span class="stat-val">${val}</span>
-          </div>
-        `
-          )
-          .join('')}
       </div>
     </div>
 
@@ -2712,21 +2688,21 @@ function renderFinale() {
         <button id="btn-new-auction" class="btn-primary" style="padding:9px 18px;font-size:0.86rem;" type="button">🔄 Play Again</button>
       </div>
       ${champ ? `<div style="display:flex;justify-content:center;margin:10px 0 8px;">${renderTeamBadgeHtml(champ, catId, 66)}</div>` : ''}
-      <h1 style="color:${champ?.color || '#0F172A'}">${escapeHtml(champ?.name || 'League Champion')} ${champRate > 0 ? `(${champRate}% Win Odds)` : ''}</h1>
+      <h1 style="color:${champ?.color || '#FFFFFF'}">${escapeHtml(champ?.name || 'League Champion')} ${champRate > 0 ? `(${champRate}% Win Odds)` : ''}</h1>
       <div class="finale-margin-pill">${escapeHtml(marginBadge)}</div>
       <p class="finale-reason-copy">${escapeHtml(winReasonText)}</p>
       ${
         mvpHeroes.length > 0
           ? `<div style="margin-top:12px;">
-              <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#1D4ED8;">🌟 Main Characters Who Won This Auction</div>
+              <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#93C5FD;">🌟 Main Characters Who Won This Auction</div>
               <div class="finale-mvp-strip">
                 ${mvpHeroes
                   .map(
                     (h, idx) => `<div class="finale-mvp-chip">
                   <img ${buildImgAttrs(h, catId)} alt="${escapeHtml(h.name)}" />
                   <div style="text-align:left;">
-                    <div style="font-size:0.82rem;font-weight:800;color:#0F172A;">${idx === 0 ? '👑 MVP · ' : ''}${escapeHtml(h.name)}</div>
-                    <div style="font-size:0.71rem;color:#475569;">${escapeHtml(h.role)} · ${computeCharacterPowerRate(h, maxPoolOvr)}% Power</div>
+                    <div style="font-size:0.82rem;font-weight:800;color:#FFFFFF;">${idx === 0 ? '👑 MVP · ' : ''}${escapeHtml(h.name)}</div>
+                    <div style="font-size:0.71rem;color:#CBD5E1;">${escapeHtml(h.role)} · ${computeCharacterPowerRate(h, maxPoolOvr)}% Power</div>
                   </div>
                 </div>`
                   )
@@ -3364,7 +3340,7 @@ function renderQuizArena() {
     <div class="quiz-card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
         <span class="badge-muted" style="background:#EFF6FF;color:#1D4ED8;">🧠 Marvel Quiz · Question ${q.qNum} / ${qz.totalQuestions}</span>
-        <strong id="quiz-timer-sec" style="font-family:var(--font-mono);font-size:0.95rem;color:${qz.timeLeft <= 4 ? '#DC2626' : '#0F172A'};">${Math.max(0, Math.ceil(qz.timeLeft))}s</strong>
+        <strong id="quiz-timer-sec" style="font-family:var(--font-mono);font-size:0.95rem;color:${qz.timeLeft <= 4 ? 'var(--red)' : 'var(--text-main)'};">${Math.max(0, Math.ceil(qz.timeLeft))}s</strong>
       </div>
       <div class="odds-bar-track" style="height:6px;margin-bottom:12px;">
         <div id="quiz-timer-fill" class="odds-bar-fill" style="width:${timerPct}%;background:#2563EB;"></div>
@@ -3383,7 +3359,7 @@ function renderQuizArena() {
 
       ${
         qz.status === 'ROUND_OVER'
-          ? `<div style="margin-top:10px;padding:9px 12px;border-radius:8px;background:${qz.winnerName ? '#DCFCE7' : '#FEF3C7'};color:${qz.winnerName ? '#15803D' : '#92400E'};font-weight:700;font-size:0.86rem;">
+          ? `<div style="margin-top:10px;padding:9px 12px;border-radius:12px;background:${qz.winnerName ? 'rgba(34,197,94,0.22)' : 'rgba(251,191,36,0.22)'};border:1px solid rgba(255,255,255,0.28);color:#FFFFFF;font-weight:700;font-size:0.86rem;">
               ${qz.winnerName ? `⚡ ${escapeHtml(qz.winnerName)} clicked first &amp; scored +1 Mark!` : `⏱ Time Up! Answer: ${escapeHtml(q.options[q.correctIdx])}`}
             </div>`
           : iGuessedWrong

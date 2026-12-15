@@ -2884,34 +2884,63 @@ kbd {
 }
 
 /* =========================================================
-   LIQUID GLASS UI + CATEGORY BACKDROP + 3D GLASS BUTTONS
+   APPLE LIQUID GLASS UI (EXACT CRYSTAL OPTICAL GLASS)
+   + PHONE-NATIVE FIRST ARCHITECTURE
    ========================================================= */
+:root {
+  --bg-page: rgba(255, 255, 255, 0.08);
+  --bg-surface: rgba(255, 255, 255, 0.12);
+  --bg-subtle: rgba(255, 255, 255, 0.09);
+  --bg-header: rgba(255, 255, 255, 0.10);
+  --border: rgba(255, 255, 255, 0.24);
+  --border-strong: rgba(255, 255, 255, 0.40);
+  --text-main: #FFFFFF;
+  --text-secondary: rgba(255, 255, 255, 0.88);
+  --text-muted: rgba(255, 255, 255, 0.68);
+  --primary: #4ADE80;
+  --primary-hover: #22C55E;
+  --blue: #7DD3FC;
+  --blue-soft: rgba(56, 189, 248, 0.22);
+  --amber: #FCD34D;
+  --amber-soft: rgba(251, 191, 36, 0.22);
+  --red: #FCA5A5;
+  --red-soft: rgba(239, 68, 68, 0.24);
+  --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.20);
+  --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.30);
+}
+
+select.select-input option,
+select option {
+  background: #111827;
+  color: #FFFFFF;
+}
+
 .universe-backdrop {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: #070C1B;
+  background: #090D16;
 }
 
 .universe-backdrop .ub-grid {
   position: absolute;
-  inset: -24px;
+  inset: -12px;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   grid-template-rows: repeat(2, 1fr);
-  gap: 10px;
-  filter: blur(5px) saturate(135%) brightness(0.9);
-  transform: scale(1.04);
+  gap: 6px;
+  filter: blur(1px) saturate(138%) brightness(0.86);
+  transform: scale(1.02);
   transition: opacity 0.4s ease;
 }
 
 .universe-backdrop .ub-tile {
   background-size: cover;
-  background-position: center 20%;
-  border-radius: 18px;
-  opacity: 0.96;
+  background-position: center 18%;
+  border-radius: 14px;
+  opacity: 0.98;
 }
 
 .universe-backdrop .ub-tint {
@@ -2919,7 +2948,8 @@ kbd {
   inset: 0;
 }
 
-.main-shell {
+.main-shell,
+.app-container {
   position: relative;
   z-index: 2;
 }
@@ -2928,17 +2958,314 @@ kbd {
   position: sticky !important;
   top: 0;
   z-index: 95 !important;
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.45), rgba(30, 41, 59, 0.34)) !important;
-  backdrop-filter: blur(18px) saturate(175%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(175%) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.24) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 30px rgba(2, 6, 23, 0.36) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06)) !important;
+  backdrop-filter: blur(18px) saturate(165%) brightness(0.9) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) brightness(0.9) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.32) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 10px 28px rgba(0, 0, 0, 0.24) !important;
 }
 
 .modal-backdrop {
   position: fixed !important;
   inset: 0 !important;
   z-index: 150 !important;
+  background: rgba(0, 0, 0, 0.56) !important;
+  backdrop-filter: blur(10px) !important;
+}
+
+.brand-sub {
+  display: block !important;
+  letter-spacing: 0.16em;
+  font-weight: 800;
+  color: #FDE047;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* Pure Crystal Apple Liquid Glass Cards & Widgets */
+.card,
+.lobby-card,
+.panel,
+.stage-card,
+.bid-controls,
+.mon-spotlight-card,
+.telemetry-card,
+.finale-banner,
+.battle-arena-card,
+.fighter-card,
+.battle-moves-card,
+.battle-team-box,
+.battle-banner,
+.battle-log-card,
+.quiz-card,
+.modal,
+.modal-card,
+.waiting-card,
+.yash-drawer,
+.react-popover,
+.pot-header,
+.win-predictor-bar {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0.11) 100%) !important;
+  backdrop-filter: blur(16px) saturate(165%) brightness(0.88) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(165%) brightness(0.88) !important;
+  border: 1px solid rgba(255, 255, 255, 0.36) !important;
+  border-radius: 22px !important;
+  color: #FFFFFF !important;
+  box-shadow:
+    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.48),
+    inset -1px -1px 1px rgba(255, 255, 255, 0.16),
+    0 14px 36px rgba(0, 0, 0, 0.28) !important;
+}
+
+.card-head,
+.modal-header,
+.modal-head,
+.tabs-bar,
+.playmode-tabs {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.24) !important;
+}
+
+.playmode-tabs {
+  border-radius: 16px !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  padding: 4px !important;
+}
+
+/* Optical Specular Pedestal for Character Spotlight */
+.mon-spotlight-card {
+  padding: 14px 16px !important;
+}
+
+.mon-art-wrap {
+  height: 152px !important;
+  margin: 8px 0 10px !important;
+  border-radius: 18px !important;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 72%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.45), 0 8px 24px rgba(0, 0, 0, 0.22) !important;
+}
+
+.mon-art-img {
+  width: 138px !important;
+  height: 138px !important;
+  filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.65));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mon-art-wrap:hover .mon-art-img {
+  transform: scale(1.05);
+}
+
+/* Pot Header Pill */
+.pot-header {
+  padding: 9px 14px !important;
+  border-radius: 16px !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mon-meta-strip {
+  margin-bottom: 0 !important;
+}
+
+.stat-track,
+.timer-linear-track,
+.purse-bar-track,
+.fighter-bar-track,
+.win-seg-track {
+  background: rgba(255, 255, 255, 0.20) !important;
+}
+
+.timer-track {
+  stroke: rgba(255, 255, 255, 0.22) !important;
+}
+
+/* Compact Category Squircle Dock */
+.option-cards.category-cards {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)) !important;
+  gap: 8px !important;
+}
+
+.option-cards.category-cards .option-card {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  padding: 10px 12px !important;
+  min-height: 44px !important;
+  border-radius: 16px !important;
+  text-align: left !important;
+}
+
+.option-cards.category-cards .option-card h4 {
+  font-size: 0.79rem !important;
+  line-height: 1.2 !important;
+  margin: 0 !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cat-badge-mini {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+}
+
+.option-card.selected .cat-badge-mini {
+  background: rgba(255, 255, 255, 0.36);
+  color: #FFFFFF;
+}
+
+.cat-active-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0 16px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.07));
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.42);
+  backdrop-filter: blur(12px);
+  font-size: 0.8rem;
+  color: #FFFFFF;
+}
+
+.cat-active-tag {
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 0.76rem;
+  text-align: right;
+}
+
+/* Reminders-Style Hairline Rows (Eliminates Heavy Nested Boxes!) */
+.team-row,
+.squad-mon-row,
+.bid-hist-item,
+.feed-item,
+.odds-row {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: 0 !important;
+  color: #FFFFFF !important;
+  box-shadow: none !important;
+}
+
+.team-row {
+  padding: 9px 10px !important;
+}
+
+.team-row.is-mine {
+  background: rgba(255, 255, 255, 0.18) !important;
+  border: 1px solid rgba(255, 255, 255, 0.44) !important;
+  border-left: 3px solid #7DD3FC !important;
+  border-radius: 14px !important;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.42) !important;
+}
+
+.team-row.is-leading {
+  background: rgba(74, 222, 128, 0.18) !important;
+  border: 1px solid rgba(74, 222, 128, 0.50) !important;
+  border-radius: 14px !important;
+}
+
+.odds-row.is-fav {
+  background: rgba(251, 191, 36, 0.18) !important;
+  border: 1px solid rgba(251, 191, 36, 0.45) !important;
+  border-radius: 14px !important;
+}
+
+.feed-item.sold {
+  border-left: 3px solid #4ADE80 !important;
+  background: rgba(74, 222, 128, 0.12) !important;
+  border-radius: 12px !important;
+}
+
+.feed-item.unsold {
+  border-left: 3px solid #FCA5A5 !important;
+  background: rgba(239, 68, 68, 0.12) !important;
+  border-radius: 12px !important;
+}
+
+/* Inner Translucent Optical Glass Pills */
+.current-bid-box,
+.bidder-pill,
+.ovr-badge,
+.role-chip,
+.role-pill,
+.share-code-box,
+.custom-format-box,
+.lobby-step-card,
+.synergy-card,
+.lot-info-strip,
+.mon-meta-box,
+.metric-mini,
+.finale-explain-pill,
+.rules-box,
+.personal-winrate-banner,
+.badge-muted,
+.status-chip,
+.open-room-item,
+.floating-react-bubble,
+.franchise-custom-card {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  border-radius: 14px !important;
+  color: #FFFFFF !important;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.34) !important;
+  backdrop-filter: blur(10px) !important;
+}
+
+.badge-muted,
+.status-chip,
+.bidder-pill,
+.role-pill {
+  border-radius: 999px !important;
+}
+
+.tag-lead {
+  background: rgba(74, 222, 128, 0.25) !important;
+  color: #DCFCE7 !important;
+  border: 1px solid rgba(74, 222, 128, 0.5) !important;
+  border-radius: 999px !important;
+}
+
+.role-chip.covered {
+  background: rgba(74, 222, 128, 0.24) !important;
+  color: #DCFCE7 !important;
+  border-color: rgba(74, 222, 128, 0.52) !important;
+}
+
+.gavel-overlay {
+  background: rgba(0, 0, 0, 0.55) !important;
+  backdrop-filter: blur(10px) !important;
+  border-radius: 22px !important;
+}
+
+.gavel-stamp {
+  background: rgba(255, 255, 255, 0.16) !important;
+  backdrop-filter: blur(16px) !important;
+  border: 2px solid #4ADE80 !important;
+  color: #4ADE80 !important;
+  border-radius: 20px !important;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.5), 0 0 36px rgba(74, 222, 128, 0.35) !important;
+}
+
+.gavel-stamp.unsold {
+  border-color: #FCA5A5 !important;
+  color: #FCA5A5 !important;
+  box-shadow: 0 0 36px rgba(248, 113, 113, 0.35) !important;
 }
 
 .finale-mvp-strip {
@@ -2955,15 +3282,13 @@ kbd {
   gap: 9px;
   padding: 6px 12px 6px 6px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 0, 0, 0.24);
   backdrop-filter: blur(12px);
-  box-shadow: 0 4px 12px rgba(2, 6, 23, 0.35);
 }
 
-.finale-mvp-chip div {
-  color: #F8FAFC !important;
-}
+.finale-mvp-chip div { color: #FFFFFF !important; }
 
 .finale-mvp-chip img {
   width: 34px;
@@ -2971,101 +3296,88 @@ kbd {
   border-radius: 50%;
   object-fit: cover;
   object-position: top center;
-  background: #1E293B;
+  background: rgba(255, 255, 255, 0.15);
 }
 
-.brand-sub {
-  letter-spacing: 0.16em;
-  font-weight: 800;
-  color: #FBBF24;
-  text-shadow: 0 1px 8px rgba(251, 191, 36, 0.45);
-}
-
-/* True Translucent Frosted Liquid Glass Containers (background visibly shines through!) */
-.lobby-card,
-.panel,
-.stage-card,
-.bid-controls,
-.mon-spotlight-card,
-.finale-banner,
-.battle-arena-card,
-.quiz-card,
-.modal {
-  background: linear-gradient(145deg, rgba(15, 23, 42, 0.44), rgba(15, 23, 42, 0.26)) !important;
-  backdrop-filter: blur(16px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(180%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.28) !important;
-  color: #F8FAFC !important;
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -1px 0 rgba(2, 6, 23, 0.22),
-    0 18px 42px rgba(2, 6, 23, 0.45) !important;
-}
-
+/* Crisp Apple White Typography + Delicate Contrast Shadow */
+.card-head h2,
 .lobby-card .section-title,
 .lobby-card h1, .lobby-card h2, .lobby-card h3, .lobby-card h4,
+.lobby-hero h1,
 .panel-head,
 .mon-name,
 .modal-head h3,
+.modal-header h2,
 .finale-banner h1,
 .quiz-card h2, .quiz-card h3,
+.bid-amount,
 .bid-price-val,
-.timer-digits {
+.timer-sec,
+.timer-digits,
+.ovr-num,
+.mon-meta-box strong,
+.metric-mini strong,
+.finale-explain-pill strong,
+.team-name,
+.squad-mon-name,
+.win-pred-title,
+.rule-item h3,
+kbd {
   color: #FFFFFF !important;
-  text-shadow: 0 1px 4px rgba(2, 6, 23, 0.45);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.48);
 }
 
 .field-group label,
 .mon-dex,
 .option-card p,
 .franchise-motto,
+.franchise-meta p,
+.timer-lbl,
 .timer-label,
+.bid-label,
 .bid-controls-foot,
-.squad-mon-sub {
-  color: #CBD5E1 !important;
-}
-
-.synergy-card,
-.lot-info-strip,
-.pot-bar,
-.mon-meta-box,
-.metric-mini,
-.finale-explain-pill,
-.rules-box,
-.personal-winrate-banner {
-  background: rgba(15, 23, 42, 0.36) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  color: #F1F5F9 !important;
-  backdrop-filter: blur(12px) !important;
-}
-
-.mon-meta-box strong,
-.metric-mini strong,
-.finale-explain-pill strong,
-.team-name {
-  color: #FFFFFF !important;
-}
-
+.squad-mon-sub,
 .mon-meta-box span,
 .metric-mini span,
 .finale-explain-pill span,
-.team-meta {
-  color: #CBD5E1 !important;
+.team-meta,
+.team-owner,
+.team-row-bottom,
+.win-legend,
+.rule-item p,
+.shortcut-bar {
+  color: rgba(255, 255, 255, 0.84) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.team-purse,
+.squad-mon-price {
+  color: #86EFAC !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
 .input-text,
 .select-input {
-  background: rgba(15, 23, 42, 0.42) !important;
-  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  border-radius: 14px !important;
   color: #FFFFFF !important;
-  backdrop-filter: blur(10px);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.32) !important;
+  backdrop-filter: blur(12px);
+}
+
+.input-text:focus,
+.select-input:focus {
+  border-color: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22) !important;
+  outline: none;
 }
 
 .input-text::placeholder {
-  color: #94A3B8 !important;
+  color: rgba(255, 255, 255, 0.56) !important;
 }
 
-/* True Translucent 3D Liquid Glass Buttons (category artwork clearly visible behind every button!) */
+/* Apple Liquid Glass Squircle & Pill Buttons */
 .btn-header,
 .btn-primary,
 .btn-secondary,
@@ -3083,12 +3395,25 @@ kbd {
 .tab-btn,
 .option-card,
 .franchise-option,
-.quiz-opt-btn {
+.quiz-opt-btn,
+.radio-pill,
+.move-btn,
+.battle-slot-btn,
+.btn-close {
   position: relative;
-  color: #F8FAFC !important;
+  color: #FFFFFF !important;
+  border-radius: 16px !important;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, filter 0.15s ease, background 0.15s ease !important;
   backdrop-filter: blur(12px) saturate(165%) !important;
   -webkit-backdrop-filter: blur(12px) saturate(165%) !important;
+}
+
+.btn-header,
+.btn-pot-pill,
+.btn-details-pill,
+.btn-react-mini,
+.btn-close {
+  border-radius: 999px !important;
 }
 
 .btn-header,
@@ -3103,40 +3428,48 @@ kbd {
 .quiz-opt-btn,
 .btn-pot-pill,
 .btn-details-pill,
-.btn-react-mini {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.06)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.32) !important;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.38), 0 4px 0 rgba(2, 6, 23, 0.45), 0 8px 18px rgba(2, 6, 23, 0.28) !important;
-}
-
-.playmode-tabs {
-  background: rgba(15, 23, 42, 0.34) !important;
-  border-color: rgba(255, 255, 255, 0.22) !important;
+.btn-react-mini,
+.radio-pill,
+.move-btn,
+.battle-slot-btn,
+.btn-close {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.36) !important;
+  box-shadow:
+    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.50),
+    inset -1px -1px 1px rgba(255, 255, 255, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.22) !important;
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, rgba(59, 130, 246, 0.62), rgba(29, 78, 216, 0.50)) !important;
-  border: 1px solid rgba(147, 197, 253, 0.65) !important;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.48), 0 4px 0 rgba(30, 64, 175, 0.85), 0 10px 22px rgba(29, 78, 216, 0.35) !important;
+  background: linear-gradient(145deg, rgba(59, 130, 246, 0.56), rgba(37, 99, 235, 0.32)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.52) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.58), 0 10px 24px rgba(37, 99, 235, 0.32) !important;
+}
+
+.btn-bid-main {
+  background: linear-gradient(145deg, rgba(34, 197, 94, 0.62), rgba(21, 128, 61, 0.38)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.56) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.60), 0 10px 26px rgba(16, 185, 129, 0.34) !important;
 }
 
 .btn-jump {
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.44), rgba(37, 99, 235, 0.30)) !important;
-  border: 1px solid rgba(125, 211, 252, 0.55) !important;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 4px 0 rgba(29, 78, 216, 0.72), 0 8px 16px rgba(37, 99, 235, 0.25) !important;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.42), rgba(14, 165, 233, 0.22)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.46) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.52), 0 8px 18px rgba(0, 0, 0, 0.22) !important;
 }
 
 .btn-pass {
-  background: linear-gradient(180deg, rgba(239, 68, 68, 0.50), rgba(185, 28, 28, 0.36)) !important;
-  border: 1px solid rgba(252, 165, 165, 0.58) !important;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.42), 0 4px 0 rgba(153, 27, 27, 0.75), 0 8px 16px rgba(220, 38, 38, 0.25) !important;
+  background: linear-gradient(145deg, rgba(239, 68, 68, 0.48), rgba(185, 28, 28, 0.26)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.44) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.48), 0 8px 18px rgba(0, 0, 0, 0.22) !important;
 }
 
 .btn-sell,
 .btn-sell-mon {
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.52), rgba(217, 119, 6, 0.38)) !important;
-  border: 1px solid rgba(253, 224, 71, 0.55) !important;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.42), 0 3px 0 rgba(180, 83, 9, 0.75), 0 6px 12px rgba(217, 119, 6, 0.25) !important;
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.50), rgba(180, 83, 9, 0.28)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.46) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.48), 0 6px 14px rgba(0, 0, 0, 0.22) !important;
 }
 
 .option-card.selected,
@@ -3144,11 +3477,15 @@ kbd {
 .mode-pill.active,
 .pool-filter-btn.active,
 .playmode-tab.active,
-.tab-btn.active {
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.56), rgba(29, 78, 216, 0.38)) !important;
-  border-color: rgba(147, 197, 253, 0.85) !important;
+.tab-btn.active,
+.radio-pill.active,
+.battle-slot-btn.active {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.16)) !important;
+  border-color: rgba(255, 255, 255, 0.85) !important;
   color: #FFFFFF !important;
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.55), 0 3px 0 rgba(30, 64, 175, 0.85), 0 8px 20px rgba(37, 99, 235, 0.35) !important;
+  box-shadow:
+    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.72),
+    0 8px 22px rgba(0, 0, 0, 0.28) !important;
 }
 
 .btn-header:hover,
@@ -3164,7 +3501,7 @@ kbd {
 .pool-card:hover,
 .quiz-opt-btn:hover:not(:disabled) {
   transform: translateY(-2px);
-  filter: brightness(1.14);
+  filter: brightness(1.12);
 }
 
 .btn-header:active,
@@ -3178,13 +3515,208 @@ kbd {
 .option-card:active,
 .franchise-option:active,
 .quiz-opt-btn:active:not(:disabled) {
-  transform: translateY(2px);
+  transform: scale(0.97);
 }
 
-@media (max-width: 700px) {
+/* =========================================================
+   DEDICATED PHONE VIEW (360px - 768px) — WIDGET-FIRST UX
+   ========================================================= */
+@media (max-width: 768px) {
   .universe-backdrop .ub-grid {
     grid-template-columns: repeat(2, 1fr);
     grid-template-rows: repeat(4, 1fr);
-    filter: blur(4px) saturate(130%) brightness(0.86);
+    filter: blur(0.8px) saturate(140%) brightness(0.84);
+    gap: 4px;
+  }
+
+  .app-container {
+    padding: 8px 8px 20px !important;
+  }
+
+  .topbar {
+    padding: 8px 10px !important;
+    border-radius: 0 0 18px 18px !important;
+  }
+
+  .brand-title {
+    font-size: 0.96rem !important;
+  }
+
+  /* Sleek compact phone Lobby — no endless scroll */
+  .lobby-hero {
+    margin: 2px auto 10px !important;
+  }
+
+  .lobby-hero h1 {
+    font-size: 1.22rem !important;
+    line-height: 1.22 !important;
+  }
+
+  .lobby-hero p {
+    display: none !important;
+  }
+
+  .lobby-card {
+    padding: 13px !important;
+    border-radius: 20px !important;
+  }
+
+  /* Apple Dock Horizontal Swipeable Franchise Tiles on Phone */
+  .franchise-picker {
+    display: grid !important;
+    grid-template-columns: none !important;
+    grid-auto-flow: column !important;
+    grid-auto-columns: minmax(145px, 1fr) !important;
+    overflow-x: auto !important;
+    gap: 8px !important;
+    padding-bottom: 6px !important;
+    scroll-snap-type: x mandatory;
+  }
+
+  .franchise-option {
+    scroll-snap-align: start;
+    padding: 9px 10px !important;
+  }
+
+  .option-cards.category-cards {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 7px !important;
+  }
+
+  .cat-active-summary {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    margin: 7px 0 12px !important;
+    padding: 8px 11px !important;
+  }
+
+  .cat-active-tag {
+    text-align: left;
+  }
+
+  /* Phone-Native Auction Stage: Compact Apple Glass Widget Grid */
+  .pot-header {
+    padding: 7px 11px !important;
+    border-radius: 16px !important;
+    flex-wrap: wrap;
+  }
+
+  .mon-spotlight-card {
+    display: grid !important;
+    grid-template-columns: 102px 1fr;
+    grid-template-areas:
+      "art top"
+      "meta meta";
+    gap: 8px 11px;
+    align-items: center;
+    padding: 11px 12px !important;
+  }
+
+  .mon-art-wrap {
+    grid-area: art;
+    width: 102px !important;
+    height: 102px !important;
+    margin: 0 !important;
+    border-radius: 18px !important;
+  }
+
+  .mon-art-img {
+    width: 90px !important;
+    height: 90px !important;
+  }
+
+  .mon-card-top {
+    grid-area: top;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .mon-card-top > div:last-child {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 6px;
+  }
+
+  .mon-name {
+    font-size: 1.16rem !important;
+  }
+
+  .mon-meta-strip {
+    grid-area: meta;
+    gap: 6px !important;
+  }
+
+  .mon-meta-box {
+    padding: 6px 8px !important;
+  }
+
+  /* Horizontal Clock + Live Bid Widget (matches uploaded Apple Glass reference!) */
+  .telemetry-card {
+    display: grid !important;
+    grid-template-columns: 82px 1fr;
+    gap: 8px 11px !important;
+    align-items: center;
+    padding: 11px 12px !important;
+  }
+
+  .timer-ring-wrap {
+    width: 78px !important;
+    height: 78px !important;
+  }
+
+  .timer-svg {
+    width: 78px !important;
+    height: 78px !important;
+  }
+
+  .timer-sec {
+    font-size: 1.32rem !important;
+  }
+
+  .current-bid-box {
+    padding: 8px 10px !important;
+    text-align: left !important;
+  }
+
+  .bid-amount {
+    font-size: 1.32rem !important;
+  }
+
+  .telemetry-card > div:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .bid-history-mini {
+    max-height: 60px !important;
+  }
+
+  /* Sticky Frosted Phone Action Dock */
+  .bid-controls {
+    position: sticky;
+    bottom: 6px;
+    z-index: 50;
+    padding: 9px 10px !important;
+    border-radius: 20px !important;
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.08)) !important;
+  }
+
+  .bid-controls-main {
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 6px !important;
+  }
+
+  .btn-bid-main {
+    grid-column: 1 / -1 !important;
+    padding: 12px 14px !important;
+    font-size: 0.96rem !important;
+  }
+
+  .btn-jump,
+  .btn-pass {
+    padding: 9px 5px !important;
+    font-size: 0.76rem !important;
   }
 }
