@@ -2884,29 +2884,67 @@ kbd {
 }
 
 /* =========================================================
-   APPLE LIQUID GLASS UI (EXACT CRYSTAL OPTICAL GLASS)
-   + PHONE-NATIVE FIRST ARCHITECTURE
+   APPLE LIQUID GLASS UI (ZERO BLUR, CRYSTAL TRANSPARENT,
+   ZERO SIDE-SCROLL, FIXED MOBILE VIEWPORT)
    ========================================================= */
 :root {
-  --bg-page: rgba(255, 255, 255, 0.08);
-  --bg-surface: rgba(255, 255, 255, 0.12);
-  --bg-subtle: rgba(255, 255, 255, 0.09);
-  --bg-header: rgba(255, 255, 255, 0.10);
-  --border: rgba(255, 255, 255, 0.24);
-  --border-strong: rgba(255, 255, 255, 0.40);
+  --bg-page: rgba(255, 255, 255, 0.05);
+  --bg-surface: rgba(255, 255, 255, 0.08);
+  --bg-subtle: rgba(255, 255, 255, 0.06);
+  --bg-header: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.28);
+  --border-strong: rgba(255, 255, 255, 0.48);
   --text-main: #FFFFFF;
-  --text-secondary: rgba(255, 255, 255, 0.88);
-  --text-muted: rgba(255, 255, 255, 0.68);
+  --text-secondary: rgba(255, 255, 255, 0.92);
+  --text-muted: rgba(255, 255, 255, 0.76);
   --primary: #4ADE80;
   --primary-hover: #22C55E;
   --blue: #7DD3FC;
-  --blue-soft: rgba(56, 189, 248, 0.22);
+  --blue-soft: rgba(56, 189, 248, 0.16);
   --amber: #FCD34D;
-  --amber-soft: rgba(251, 191, 36, 0.22);
+  --amber-soft: rgba(251, 191, 36, 0.16);
   --red: #FCA5A5;
-  --red-soft: rgba(239, 68, 68, 0.24);
-  --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.20);
-  --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.30);
+  --red-soft: rgba(239, 68, 68, 0.18);
+  --shadow-sm: 0 8px 22px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 14px 34px rgba(0, 0, 0, 0.30);
+}
+
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden !important;
+}
+
+.app-container,
+.view-lobby,
+.view-auction,
+.view-waiting,
+.view-finale,
+.view-battle,
+.view-quiz,
+.lobby-grid,
+.lobby-card,
+.card,
+.topbar,
+.panel-center,
+.panel-left,
+.panel-right,
+.spotlight-stage,
+.bid-controls {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.lobby-grid > *,
+.view-auction > *,
+.spotlight-stage > *,
+.form-row > *,
+.option-cards > *,
+.franchise-picker > *,
+.bid-controls-main > * {
+  min-width: 0 !important;
 }
 
 select.select-input option,
@@ -2921,26 +2959,26 @@ select option {
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: #090D16;
+  background: #070A10;
 }
 
 .universe-backdrop .ub-grid {
   position: absolute;
-  inset: -12px;
+  inset: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(2, 1fr);
-  gap: 6px;
-  filter: blur(1px) saturate(138%) brightness(0.86);
-  transform: scale(1.02);
-  transition: opacity 0.4s ease;
+  gap: 0;
+  filter: saturate(126%) brightness(0.84);
+  transform: none;
+  transition: opacity 0.35s ease;
 }
 
 .universe-backdrop .ub-tile {
   background-size: cover;
   background-position: center 18%;
-  border-radius: 14px;
-  opacity: 0.98;
+  border-radius: 0;
+  opacity: 1;
 }
 
 .universe-backdrop .ub-tint {
@@ -2954,23 +2992,24 @@ select option {
   z-index: 2;
 }
 
+/* Zero-blur crystal glass surfaces so sharp background artwork shows right through! */
 .topbar {
   position: sticky !important;
   top: 0;
   z-index: 95 !important;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06)) !important;
-  backdrop-filter: blur(18px) saturate(165%) brightness(0.9) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(165%) brightness(0.9) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.32) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 10px 28px rgba(0, 0, 0, 0.24) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.42) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 8px 24px rgba(0, 0, 0, 0.24) !important;
 }
 
 .modal-backdrop {
   position: fixed !important;
   inset: 0 !important;
   z-index: 150 !important;
-  background: rgba(0, 0, 0, 0.56) !important;
-  backdrop-filter: blur(10px) !important;
+  background: rgba(0, 0, 0, 0.68) !important;
+  backdrop-filter: blur(4px) !important;
 }
 
 .brand-sub {
@@ -2978,10 +3017,10 @@ select option {
   letter-spacing: 0.16em;
   font-weight: 800;
   color: #FDE047;
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
 }
 
-/* Pure Crystal Apple Liquid Glass Cards & Widgets */
+/* Pure Crystal Transparent Liquid Glass Cards (Zero Blur Behind Cards!) */
 .card,
 .lobby-card,
 .panel,
@@ -3004,16 +3043,16 @@ select option {
 .react-popover,
 .pot-header,
 .win-predictor-bar {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0.11) 100%) !important;
-  backdrop-filter: blur(16px) saturate(165%) brightness(0.88) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(165%) brightness(0.88) !important;
-  border: 1px solid rgba(255, 255, 255, 0.36) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(255, 255, 255, 0.09) 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.44) !important;
   border-radius: 22px !important;
   color: #FFFFFF !important;
   box-shadow:
-    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.48),
-    inset -1px -1px 1px rgba(255, 255, 255, 0.16),
-    0 14px 36px rgba(0, 0, 0, 0.28) !important;
+    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.56),
+    inset -1px -1px 1px rgba(255, 255, 255, 0.18),
+    0 12px 30px rgba(0, 0, 0, 0.24) !important;
 }
 
 .card-head,
@@ -3021,44 +3060,43 @@ select option {
 .modal-head,
 .tabs-bar,
 .playmode-tabs {
-  background: rgba(255, 255, 255, 0.07) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.24) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28) !important;
 }
 
 .playmode-tabs {
   border-radius: 16px !important;
-  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.36) !important;
   padding: 4px !important;
 }
 
-/* Optical Specular Pedestal for Character Spotlight */
+/* Spotlight & Pedestal — Crystal Transparent Lens */
 .mon-spotlight-card {
   padding: 14px 16px !important;
 }
 
 .mon-art-wrap {
-  height: 152px !important;
+  height: 150px !important;
   margin: 8px 0 10px !important;
   border-radius: 18px !important;
-  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 72%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.34) !important;
-  box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.45), 0 8px 24px rgba(0, 0, 0, 0.22) !important;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.02) 72%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.42) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.52), 0 8px 22px rgba(0, 0, 0, 0.20) !important;
 }
 
 .mon-art-img {
-  width: 138px !important;
-  height: 138px !important;
-  filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.65));
+  width: 136px !important;
+  height: 136px !important;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.72));
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.mon-art-wrap:hover .mon-art-img {
-  transform: scale(1.05);
-}
-
-/* Pot Header Pill */
 .pot-header {
-  padding: 9px 14px !important;
+  padding: 8px 14px !important;
   border-radius: 16px !important;
   display: flex;
   align-items: center;
@@ -3075,17 +3113,17 @@ select option {
 .purse-bar-track,
 .fighter-bar-track,
 .win-seg-track {
-  background: rgba(255, 255, 255, 0.20) !important;
+  background: rgba(255, 255, 255, 0.22) !important;
 }
 
 .timer-track {
-  stroke: rgba(255, 255, 255, 0.22) !important;
+  stroke: rgba(255, 255, 255, 0.24) !important;
 }
 
 /* Compact Category Squircle Dock */
 .option-cards.category-cards {
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)) !important;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important;
   gap: 8px !important;
 }
 
@@ -3094,14 +3132,14 @@ select option {
   align-items: center !important;
   justify-content: space-between !important;
   gap: 6px !important;
-  padding: 10px 12px !important;
+  padding: 10px 11px !important;
   min-height: 44px !important;
   border-radius: 16px !important;
   text-align: left !important;
 }
 
 .option-cards.category-cards .option-card h4 {
-  font-size: 0.79rem !important;
+  font-size: 0.78rem !important;
   line-height: 1.2 !important;
   margin: 0 !important;
   white-space: nowrap;
@@ -3111,18 +3149,18 @@ select option {
 
 .cat-badge-mini {
   flex-shrink: 0;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 999px;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.64rem;
   font-weight: 700;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.16);
   color: #FFFFFF;
-  border: 1px solid rgba(255, 255, 255, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.42);
 }
 
 .option-card.selected .cat-badge-mini {
-  background: rgba(255, 255, 255, 0.36);
+  background: rgba(255, 255, 255, 0.30);
   color: #FFFFFF;
 }
 
@@ -3131,24 +3169,23 @@ select option {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin: 8px 0 16px;
-  padding: 10px 14px;
+  margin: 8px 0 14px;
+  padding: 9px 13px;
   border-radius: 16px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.07));
-  border: 1px solid rgba(255, 255, 255, 0.36);
-  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.42);
-  backdrop-filter: blur(12px);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.48);
   font-size: 0.8rem;
   color: #FFFFFF;
 }
 
 .cat-active-tag {
-  color: rgba(255, 255, 255, 0.84);
-  font-size: 0.76rem;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.75rem;
   text-align: right;
 }
 
-/* Reminders-Style Hairline Rows (Eliminates Heavy Nested Boxes!) */
+/* Reminders-Style Hairline List Rows */
 .team-row,
 .squad-mon-row,
 .bid-hist-item,
@@ -3156,7 +3193,7 @@ select option {
 .odds-row {
   background: transparent !important;
   border: none !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22) !important;
   border-radius: 0 !important;
   color: #FFFFFF !important;
   box-shadow: none !important;
@@ -3167,38 +3204,38 @@ select option {
 }
 
 .team-row.is-mine {
-  background: rgba(255, 255, 255, 0.18) !important;
-  border: 1px solid rgba(255, 255, 255, 0.44) !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.50) !important;
   border-left: 3px solid #7DD3FC !important;
   border-radius: 14px !important;
-  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.42) !important;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45) !important;
 }
 
 .team-row.is-leading {
-  background: rgba(74, 222, 128, 0.18) !important;
-  border: 1px solid rgba(74, 222, 128, 0.50) !important;
+  background: rgba(74, 222, 128, 0.14) !important;
+  border: 1px solid rgba(74, 222, 128, 0.55) !important;
   border-radius: 14px !important;
 }
 
 .odds-row.is-fav {
-  background: rgba(251, 191, 36, 0.18) !important;
-  border: 1px solid rgba(251, 191, 36, 0.45) !important;
+  background: rgba(251, 191, 36, 0.15) !important;
+  border: 1px solid rgba(251, 191, 36, 0.50) !important;
   border-radius: 14px !important;
 }
 
 .feed-item.sold {
   border-left: 3px solid #4ADE80 !important;
-  background: rgba(74, 222, 128, 0.12) !important;
+  background: rgba(74, 222, 128, 0.10) !important;
   border-radius: 12px !important;
 }
 
 .feed-item.unsold {
   border-left: 3px solid #FCA5A5 !important;
-  background: rgba(239, 68, 68, 0.12) !important;
+  background: rgba(239, 68, 68, 0.10) !important;
   border-radius: 12px !important;
 }
 
-/* Inner Translucent Optical Glass Pills */
+/* Inner Zero-Blur Transparent Crystal Widgets */
 .current-bid-box,
 .bidder-pill,
 .ovr-badge,
@@ -3219,12 +3256,13 @@ select option {
 .open-room-item,
 .floating-react-bubble,
 .franchise-custom-card {
-  background: rgba(255, 255, 255, 0.12) !important;
-  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.36) !important;
   border-radius: 14px !important;
   color: #FFFFFF !important;
-  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.34) !important;
-  backdrop-filter: blur(10px) !important;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.42) !important;
 }
 
 .badge-muted,
@@ -3235,37 +3273,35 @@ select option {
 }
 
 .tag-lead {
-  background: rgba(74, 222, 128, 0.25) !important;
+  background: rgba(74, 222, 128, 0.22) !important;
   color: #DCFCE7 !important;
-  border: 1px solid rgba(74, 222, 128, 0.5) !important;
+  border: 1px solid rgba(74, 222, 128, 0.55) !important;
   border-radius: 999px !important;
 }
 
 .role-chip.covered {
-  background: rgba(74, 222, 128, 0.24) !important;
+  background: rgba(74, 222, 128, 0.20) !important;
   color: #DCFCE7 !important;
-  border-color: rgba(74, 222, 128, 0.52) !important;
+  border-color: rgba(74, 222, 128, 0.55) !important;
 }
 
 .gavel-overlay {
-  background: rgba(0, 0, 0, 0.55) !important;
-  backdrop-filter: blur(10px) !important;
+  background: rgba(0, 0, 0, 0.58) !important;
+  backdrop-filter: blur(4px) !important;
   border-radius: 22px !important;
 }
 
 .gavel-stamp {
-  background: rgba(255, 255, 255, 0.16) !important;
-  backdrop-filter: blur(16px) !important;
+  background: rgba(255, 255, 255, 0.14) !important;
   border: 2px solid #4ADE80 !important;
   color: #4ADE80 !important;
   border-radius: 20px !important;
-  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.5), 0 0 36px rgba(74, 222, 128, 0.35) !important;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.55), 0 0 36px rgba(74, 222, 128, 0.35) !important;
 }
 
 .gavel-stamp.unsold {
   border-color: #FCA5A5 !important;
   color: #FCA5A5 !important;
-  box-shadow: 0 0 36px rgba(248, 113, 113, 0.35) !important;
 }
 
 .finale-mvp-strip {
@@ -3282,10 +3318,9 @@ select option {
   gap: 9px;
   padding: 6px 12px 6px 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.36);
-  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(12px);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.48), 0 6px 16px rgba(0, 0, 0, 0.24);
 }
 
 .finale-mvp-chip div { color: #FFFFFF !important; }
@@ -3296,10 +3331,10 @@ select option {
   border-radius: 50%;
   object-fit: cover;
   object-position: top center;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.12);
 }
 
-/* Crisp Apple White Typography + Delicate Contrast Shadow */
+/* Crisp High-Legibility White Typography Over Clear Glass */
 .card-head h2,
 .lobby-card .section-title,
 .lobby-card h1, .lobby-card h2, .lobby-card h3, .lobby-card h4,
@@ -3324,7 +3359,7 @@ select option {
 .rule-item h3,
 kbd {
   color: #FFFFFF !important;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.48);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 10px rgba(0, 0, 0, 0.60);
 }
 
 .field-group label,
@@ -3346,38 +3381,41 @@ kbd {
 .win-legend,
 .rule-item p,
 .shortcut-bar {
-  color: rgba(255, 255, 255, 0.84) !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  color: rgba(255, 255, 255, 0.90) !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.88), 0 0 8px rgba(0, 0, 0, 0.50);
 }
 
 .team-purse,
 .squad-mon-price {
   color: #86EFAC !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
+/* ZERO-BLUR Transparent Crystal Form Inputs (background image shows right through!) */
 .input-text,
 .select-input {
-  background: rgba(255, 255, 255, 0.14) !important;
-  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.03)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.44) !important;
   border-radius: 14px !important;
   color: #FFFFFF !important;
-  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.32) !important;
-  backdrop-filter: blur(12px);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.42) !important;
 }
 
 .input-text:focus,
 .select-input:focus {
-  border-color: rgba(255, 255, 255, 0.72) !important;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22) !important;
+  border-color: #FFFFFF !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.65), 0 0 0 2px rgba(255, 255, 255, 0.25) !important;
   outline: none;
 }
 
 .input-text::placeholder {
-  color: rgba(255, 255, 255, 0.56) !important;
+  color: rgba(255, 255, 255, 0.68) !important;
 }
 
-/* Apple Liquid Glass Squircle & Pill Buttons */
+/* ZERO-BLUR Crystal Transparent Liquid Glass Buttons (Image Clearly Visible Behind Every Button!) */
 .btn-header,
 .btn-primary,
 .btn-secondary,
@@ -3402,10 +3440,11 @@ kbd {
 .btn-close {
   position: relative;
   color: #FFFFFF !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.90);
   border-radius: 16px !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, filter 0.15s ease, background 0.15s ease !important;
-  backdrop-filter: blur(12px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(165%) !important;
 }
 
 .btn-header,
@@ -3433,43 +3472,43 @@ kbd {
 .move-btn,
 .battle-slot-btn,
 .btn-close {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.36) !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.44) !important;
   box-shadow:
-    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.50),
-    inset -1px -1px 1px rgba(255, 255, 255, 0.16),
+    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.58),
+    inset -1px -1px 1px rgba(255, 255, 255, 0.18),
     0 6px 16px rgba(0, 0, 0, 0.22) !important;
 }
 
 .btn-primary {
-  background: linear-gradient(145deg, rgba(59, 130, 246, 0.56), rgba(37, 99, 235, 0.32)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.52) !important;
-  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.58), 0 10px 24px rgba(37, 99, 235, 0.32) !important;
+  background: linear-gradient(145deg, rgba(59, 130, 246, 0.28), rgba(37, 99, 235, 0.10)) !important;
+  border: 1px solid rgba(191, 219, 254, 0.72) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.65), 0 8px 22px rgba(0, 0, 0, 0.25) !important;
 }
 
 .btn-bid-main {
-  background: linear-gradient(145deg, rgba(34, 197, 94, 0.62), rgba(21, 128, 61, 0.38)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.56) !important;
-  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.60), 0 10px 26px rgba(16, 185, 129, 0.34) !important;
+  background: linear-gradient(145deg, rgba(34, 197, 94, 0.30), rgba(21, 128, 61, 0.12)) !important;
+  border: 1px solid rgba(187, 247, 208, 0.75) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.68), 0 8px 22px rgba(0, 0, 0, 0.26) !important;
 }
 
 .btn-jump {
-  background: linear-gradient(145deg, rgba(56, 189, 248, 0.42), rgba(14, 165, 233, 0.22)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.46) !important;
-  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.52), 0 8px 18px rgba(0, 0, 0, 0.22) !important;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.24), rgba(14, 165, 233, 0.08)) !important;
+  border: 1px solid rgba(186, 230, 253, 0.65) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.60), 0 6px 16px rgba(0, 0, 0, 0.22) !important;
 }
 
 .btn-pass {
-  background: linear-gradient(145deg, rgba(239, 68, 68, 0.48), rgba(185, 28, 28, 0.26)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.44) !important;
-  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.48), 0 8px 18px rgba(0, 0, 0, 0.22) !important;
+  background: linear-gradient(145deg, rgba(239, 68, 68, 0.26), rgba(185, 28, 28, 0.09)) !important;
+  border: 1px solid rgba(254, 202, 202, 0.65) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.56), 0 6px 16px rgba(0, 0, 0, 0.22) !important;
 }
 
 .btn-sell,
 .btn-sell-mon {
-  background: linear-gradient(145deg, rgba(245, 158, 11, 0.50), rgba(180, 83, 9, 0.28)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.46) !important;
-  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.48), 0 6px 14px rgba(0, 0, 0, 0.22) !important;
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.26), rgba(180, 83, 9, 0.10)) !important;
+  border: 1px solid rgba(254, 240, 138, 0.65) !important;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.56), 0 6px 14px rgba(0, 0, 0, 0.22) !important;
 }
 
 .option-card.selected,
@@ -3480,12 +3519,12 @@ kbd {
 .tab-btn.active,
 .radio-pill.active,
 .battle-slot-btn.active {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.16)) !important;
-  border-color: rgba(255, 255, 255, 0.85) !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.10)) !important;
+  border-color: #FFFFFF !important;
   color: #FFFFFF !important;
   box-shadow:
-    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.72),
-    0 8px 22px rgba(0, 0, 0, 0.28) !important;
+    inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.78),
+    0 8px 20px rgba(0, 0, 0, 0.26) !important;
 }
 
 .btn-header:hover,
@@ -3500,7 +3539,7 @@ kbd {
 .franchise-option:hover,
 .pool-card:hover,
 .quiz-opt-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   filter: brightness(1.12);
 }
 
@@ -3519,37 +3558,49 @@ kbd {
 }
 
 /* =========================================================
-   DEDICATED PHONE VIEW (360px - 768px) — WIDGET-FIRST UX
+   MOBILE FIXED VIEWPORT (360px - 768px) — ZERO SIDE SCROLL!
    ========================================================= */
 @media (max-width: 768px) {
   .universe-backdrop .ub-grid {
     grid-template-columns: repeat(2, 1fr);
-    grid-template-rows: repeat(4, 1fr);
-    filter: blur(0.8px) saturate(140%) brightness(0.84);
-    gap: 4px;
+    grid-template-rows: repeat(3, 1fr);
+    filter: saturate(126%) brightness(0.84);
+    gap: 0;
   }
 
   .app-container {
-    padding: 8px 8px 20px !important;
+    padding: 8px 8px 18px !important;
   }
 
   .topbar {
-    padding: 8px 10px !important;
+    padding: 7px 10px !important;
     border-radius: 0 0 18px 18px !important;
+    gap: 6px !important;
   }
 
   .brand-title {
-    font-size: 0.96rem !important;
+    font-size: 0.94rem !important;
   }
 
-  /* Sleek compact phone Lobby — no endless scroll */
+  .topbar-actions {
+    gap: 4px !important;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+
+  .btn-header {
+    padding: 5px 9px !important;
+    font-size: 0.72rem !important;
+  }
+
+  /* Compact Phone Lobby — Fixed Width, Zero Side-Scroll */
   .lobby-hero {
-    margin: 2px auto 10px !important;
+    margin: 2px auto 8px !important;
   }
 
   .lobby-hero h1 {
-    font-size: 1.22rem !important;
-    line-height: 1.22 !important;
+    font-size: 1.18rem !important;
+    line-height: 1.2 !important;
   }
 
   .lobby-hero p {
@@ -3557,29 +3608,42 @@ kbd {
   }
 
   .lobby-card {
-    padding: 13px !important;
+    padding: 12px !important;
     border-radius: 20px !important;
   }
 
-  /* Apple Dock Horizontal Swipeable Franchise Tiles on Phone */
   .franchise-picker {
     display: grid !important;
-    grid-template-columns: none !important;
-    grid-auto-flow: column !important;
-    grid-auto-columns: minmax(145px, 1fr) !important;
-    overflow-x: auto !important;
-    gap: 8px !important;
-    padding-bottom: 6px !important;
-    scroll-snap-type: x mandatory;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-auto-flow: row !important;
+    overflow-x: hidden !important;
+    gap: 7px !important;
+    padding-bottom: 0 !important;
   }
 
   .franchise-option {
-    scroll-snap-align: start;
-    padding: 9px 10px !important;
+    padding: 8px 9px !important;
+    min-width: 0 !important;
+    overflow: hidden;
   }
 
+  .franchise-meta h4,
+  .franchise-meta p {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .franchise-custom-card {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    padding: 9px !important;
+  }
+
+  .option-cards,
   .option-cards.category-cards {
-    grid-template-columns: repeat(2, 1fr) !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 7px !important;
   }
 
@@ -3595,42 +3659,43 @@ kbd {
     text-align: left;
   }
 
-  /* Phone-Native Auction Stage: Compact Apple Glass Widget Grid */
+  /* Phone Live Auction: Fixed Fit Stage */
   .pot-header {
-    padding: 7px 11px !important;
+    padding: 7px 10px !important;
     border-radius: 16px !important;
     flex-wrap: wrap;
   }
 
   .mon-spotlight-card {
     display: grid !important;
-    grid-template-columns: 102px 1fr;
+    grid-template-columns: 96px minmax(0, 1fr);
     grid-template-areas:
       "art top"
       "meta meta";
-    gap: 8px 11px;
+    gap: 8px 10px;
     align-items: center;
-    padding: 11px 12px !important;
+    padding: 10px 11px !important;
   }
 
   .mon-art-wrap {
     grid-area: art;
-    width: 102px !important;
-    height: 102px !important;
+    width: 96px !important;
+    height: 96px !important;
     margin: 0 !important;
     border-radius: 18px !important;
   }
 
   .mon-art-img {
-    width: 90px !important;
-    height: 90px !important;
+    width: 86px !important;
+    height: 86px !important;
   }
 
   .mon-card-top {
     grid-area: top;
     flex-direction: column;
     align-items: stretch;
-    gap: 5px;
+    gap: 4px;
+    min-width: 0;
   }
 
   .mon-card-top > div:last-child {
@@ -3638,10 +3703,12 @@ kbd {
     align-items: center !important;
     justify-content: flex-start !important;
     gap: 6px;
+    flex-wrap: wrap;
   }
 
   .mon-name {
-    font-size: 1.16rem !important;
+    font-size: 1.10rem !important;
+    word-break: break-word;
   }
 
   .mon-meta-strip {
@@ -3653,27 +3720,26 @@ kbd {
     padding: 6px 8px !important;
   }
 
-  /* Horizontal Clock + Live Bid Widget (matches uploaded Apple Glass reference!) */
   .telemetry-card {
     display: grid !important;
-    grid-template-columns: 82px 1fr;
-    gap: 8px 11px !important;
+    grid-template-columns: 78px minmax(0, 1fr);
+    gap: 8px 10px !important;
     align-items: center;
-    padding: 11px 12px !important;
+    padding: 10px 11px !important;
   }
 
   .timer-ring-wrap {
-    width: 78px !important;
-    height: 78px !important;
+    width: 74px !important;
+    height: 74px !important;
   }
 
   .timer-svg {
-    width: 78px !important;
-    height: 78px !important;
+    width: 74px !important;
+    height: 74px !important;
   }
 
   .timer-sec {
-    font-size: 1.32rem !important;
+    font-size: 1.25rem !important;
   }
 
   .current-bid-box {
@@ -3682,7 +3748,7 @@ kbd {
   }
 
   .bid-amount {
-    font-size: 1.32rem !important;
+    font-size: 1.25rem !important;
   }
 
   .telemetry-card > div:last-child {
@@ -3690,33 +3756,35 @@ kbd {
   }
 
   .bid-history-mini {
-    max-height: 60px !important;
+    max-height: 58px !important;
   }
 
-  /* Sticky Frosted Phone Action Dock */
+  /* Sticky Zero-Blur Crystal Action Dock */
   .bid-controls {
     position: sticky;
     bottom: 6px;
     z-index: 50;
     padding: 9px 10px !important;
     border-radius: 20px !important;
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.08)) !important;
   }
 
   .bid-controls-main {
-    grid-template-columns: repeat(3, 1fr) !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 6px !important;
   }
 
   .btn-bid-main {
     grid-column: 1 / -1 !important;
-    padding: 12px 14px !important;
-    font-size: 0.96rem !important;
+    padding: 12px 12px !important;
+    font-size: 0.94rem !important;
   }
 
   .btn-jump,
   .btn-pass {
-    padding: 9px 5px !important;
-    font-size: 0.76rem !important;
+    padding: 9px 4px !important;
+    font-size: 0.74rem !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }

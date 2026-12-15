@@ -552,7 +552,7 @@ function updateUniverseBackdrop(catId = 'pokemon') {
 
   const sampleItems = [...(cat.pool || [])]
     .sort((a, b) => (b.ovr || 0) - (a.ovr || 0))
-    .slice(0, 8);
+    .slice(0, 6);
   const tiles = sampleItems
     .map((it) => {
       const src = getItemArtwork(it, cat.id);
@@ -561,7 +561,7 @@ function updateUniverseBackdrop(catId = 'pokemon') {
     .join('');
   const accent = cat.franchises?.[0]?.color || '#2563EB';
   const accent2 = cat.franchises?.[1]?.color || '#7C3AED';
-  host.innerHTML = `<div class="ub-grid">${tiles}</div><div class="ub-tint" style="background:radial-gradient(1100px 650px at 18% 12%, ${accent}52, transparent 62%), radial-gradient(950px 600px at 84% 18%, ${accent2}42, transparent 60%), linear-gradient(180deg, rgba(6,10,20,0.18) 0%, rgba(6,10,20,0.34) 100%)"></div>`;
+  host.innerHTML = `<div class="ub-grid">${tiles}</div><div class="ub-tint" style="background:radial-gradient(circle at 20% 15%, ${accent}48, transparent 60%), radial-gradient(circle at 82% 20%, ${accent2}38, transparent 58%), linear-gradient(180deg, rgba(4,6,12,0.28) 0%, rgba(4,6,12,0.44) 100%)"></div>`;
 }
 
 function switchView(nextView) {
