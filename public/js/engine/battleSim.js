@@ -87,16 +87,49 @@ export function analyzeSquad(team, rules) {
   const balanceBonus = allRolesEqual ? 3 : 0;
 
   const meetsMin = squad.length >= (rules?.minSquad || 6);
-  const starTierAvg = squad.reduce((acc, m) => acc + Math.pow(Math.max(1, (m.ovr || 75) - 65) / 10, 1.45), 0) / squad.length;
-  const roleBonus = rolesCovered.length * 3.5;
-  const missingRolePenalty = missingRoles.length * 2.2;
-  const coverageBonus = (offensiveCoverageCount / ALL_TYPES.length) * 16;
-  const weaknessPenalty = sharedWeaknesses.reduce((acc, w) => acc + w.net * 2.8, 0);
+  const maxSquad = Math.max(squad.length, rules?.maxSquad || rules?.minSquad || 10);
+  const coreCount = Math.min(squad.length, Math.max(3, Math.ceil(maxSquad * 0.6)));
+  const topCore = [...squad].sort((a, b) => (b.ovr || 0) - (a.ovr || 0)).slice(0, coreCount);
+  const coreAvgOvr = topCore.reduce((acc, m) => acc + (m.ovr || 0), 0) / topCore.length;
+  const coreStarAvg =
+    topCore.reduce((acc, m) => acc + Math.pow(Math.max(1, (m.ovr || 75) - 65) / 10, 1.5), 0) / topCore.length;
+
+  // Support/small characters add depth & chemistry WITHOUT dragging down top-core star power
+  const supportCount = Math.max(0, squad.length - coreCount);
+  const supportDepthBonus = Math.min(5.0, supportCount * 1.1);
+  const fullSquadBonus = squad.length >= maxSquad ? 2.0 : 0;
+  const starTypes = new Set(squad.filter((m) => m.isLegendary || (m.ovr || 0) >= 88).flatMap((m) => m.types || []));
+  const chemistryMatches = squad.filter(
+    (m) => !m.isLegendary && (m.ovr || 0) < 88 && (m.types || []).some((t) => starTypes.has(t))
+  ).length;
+  const chemistryBonus = Math.min(2.5, chemistryMatches * 0.55);
+
+  const roleRatio = rolesCovered.length / Math.max(1, rolesList.length);
+  const missingRatio = missingRoles.length / Math.max(1, rolesList.length);
+  const roleBonus = roleRatio * 3.5;
+  const missingRolePenalty = missingRatio * 1.5;
+  const coverageBonus = (offensiveCoverageCount / ALL_TYPES.length) * 3.0;
+  const weaknessPenalty = sharedWeaknesses.reduce((acc, w) => acc + w.net * 0.9, 0);
   const minPenalty = meetsMin ? 0 : (rules.minSquad - squad.length) * 8;
 
   const powerScore = Math.max(
     10,
-    Math.min(99, Math.round(avgOvr * 0.62 + starTierAvg * 4.2 + roleBonus + coverageBonus + balanceBonus - missingRolePenalty - weaknessPenalty - minPenalty))
+    Math.min(
+      115,
+      Math.round(
+        coreAvgOvr * 0.78 +
+          coreStarAvg * 5.8 +
+          roleBonus +
+          coverageBonus +
+          balanceBonus +
+          supportDepthBonus +
+          fullSquadBonus +
+          chemistryBonus -
+          missingRolePenalty -
+          weaknessPenalty -
+          minPenalty
+      )
+    )
   );
 
   return {
@@ -126,7 +159,7 @@ function simulateMatch(teamA, teamB, rules) {
   let scoreB = analysisB.powerScore;
   const highlights = [];
 
-  // Simulate 3 key head-to-head clashes
+  // Simulate 3 key head-to-head clashes (tactical clash impact calibrated so squad balance & depth remain meaningful)
   const rounds = Math.min(3, squadA.length, squadB.length);
   for (let i = 0; i < rounds; i++) {
     const monA = squadA[i];
@@ -134,15 +167,23 @@ function simulateMatch(teamA, teamB, rules) {
     const multA = Math.max(...monA.types.map((t) => getEffectiveness(t, monB.types)));
     const multB = Math.max(...monB.types.map((t) => getEffectiveness(t, monA.types)));
 
-    const roundPowerA = monA.ovr * 1.25 + (multA >= 2 ? 7 : multA <= 0.5 ? -4 : 0) + (monA.stats.spe > monB.stats.spe ? 2 : 0);
-    const roundPowerB = monB.ovr * 1.25 + (multB >= 2 ? 7 : multB <= 0.5 ? -4 : 0) + (monB.stats.spe > monA.stats.spe ? 2 : 0);
+    const roundPowerA =
+      monA.ovr * 1.25 +
+      (multA >= 2 ? 7 : multA <= 0.5 ? -4 : 0) +
+      (monA.stats.spe > monB.stats.spe ? 2 : 0) +
+      (analysisA.balancedRoster ? 1.5 : 0);
+    const roundPowerB =
+      monB.ovr * 1.25 +
+      (multB >= 2 ? 7 : multB <= 0.5 ? -4 : 0) +
+      (monB.stats.spe > monA.stats.spe ? 2 : 0) +
+      (analysisB.balancedRoster ? 1.5 : 0);
 
     if (roundPowerA >= roundPowerB) {
-      scoreA += 4;
+      scoreA += 2;
       const reason = multA >= 2 ? `super-effective ${monA.signatureMove}` : `superior speed & ${monA.signatureMove}`;
       highlights.push(`${monA.name} (${teamA.short}) overwhelms ${monB.name} (${teamB.short}) with ${reason}!`);
     } else {
-      scoreB += 4;
+      scoreB += 2;
       const reason = multB >= 2 ? `super-effective ${monB.signatureMove}` : `clutch ${monB.signatureMove}`;
       highlights.push(`${monB.name} (${teamB.short}) shuts down ${monA.name} (${teamA.short}) via ${reason}!`);
     }

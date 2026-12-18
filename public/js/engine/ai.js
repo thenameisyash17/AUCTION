@@ -16,10 +16,10 @@ export function computeAiValuation(team, lot, state) {
   if (mon.shiny) val *= 1.18;
   if (mon.isLegendary) val *= 1.2;
 
-  // Role need & scarcity multiplier
+  // Role need & scarcity multiplier (values cheap role-fillers reliably so bargains aren't ignored)
   const existingRoles = new Set(team.squad.map((m) => m.role));
   if (!existingRoles.has(mon.role)) {
-    val *= 1.22;
+    val *= mon.basePrice <= 1.25 ? 1.32 : 1.22;
     const scarcity = getPoolScarcity(state);
     if ((scarcity[mon.role] || 0) <= 4) {
       val *= 1.15; // Scarce role premium!

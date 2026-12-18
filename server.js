@@ -268,6 +268,7 @@ function advanceToNextLot(room) {
     st.currentLot = null;
     room.status = 'FINISHED';
     pushFeed(st, 'system', 'All franchise squads are full! Entering Championship Finale.');
+    saveRooms();
     broadcastRoom(room);
     return;
   }
@@ -313,6 +314,7 @@ function advanceToNextLot(room) {
     st.currentLot = null;
     room.status = 'FINISHED';
     pushFeed(st, 'system', 'Auction pool complete! Proceeding to Championship Simulation.');
+    saveRooms();
     broadcastRoom(room);
     return;
   }
@@ -914,6 +916,19 @@ const server = http.createServer(async (req, res) => {
           if (!team) return sendJson(res, 403, { error: 'Team not found' });
           const result = selectLeadPokemon(room.auction.battle, team.id, body.slotIndex);
           if (!result.ok) return sendJson(res, 400, { error: result.reason });
+          if (room.auction.battle.status === 'ACTIVE') {
+            const turnTeam = room.auction.teams.find((t) => t.id === room.auction.battle.turnTeamId);
+            if (turnTeam && !turnTeam.isHuman) {
+              setTimeout(() => {
+                if (!rooms.has(room.code) || room.status !== 'BATTLE' || !room.auction?.battle) return;
+                if (room.auction.battle.turnTeamId !== turnTeam.id || room.auction.battle.status !== 'ACTIVE') return;
+                const aiMove = pickAiBattleMove(room.auction.battle, turnTeam.id);
+                executeBattleTurn(room.auction.battle, turnTeam.id, aiMove);
+                saveRooms();
+                broadcastRoom(room);
+              }, 700);
+            }
+          }
           saveRooms();
           broadcastRoom(room);
           return sendJson(res, 200, { ok: true });

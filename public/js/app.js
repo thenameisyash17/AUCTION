@@ -24,6 +24,7 @@ import {
   getNextBidIncrement,
   getPoolScarcity,
   getRequiredNextBid,
+  resolveAuctionFormat,
   roundCr,
 } from './engine/auction.js';
 import { computeAiValuation, getAiQuip, pickAiBidder } from './engine/ai.js';
@@ -1410,6 +1411,7 @@ function bindMultiplayerHandlers() {
     }
 
     if (room.status === 'QUIZ' && room.quiz) {
+      stopMpTimerLoop();
       appState.quiz = room.quiz;
       if (appState.view !== 'QUIZ') switchView('QUIZ');
       renderQuizArena();
@@ -1417,6 +1419,7 @@ function bindMultiplayerHandlers() {
     }
 
     if (room.status === 'FINISHED' && room.quiz) {
+      stopMpTimerLoop();
       appState.quiz = room.quiz;
       if (appState.view !== 'QUIZ') switchView('QUIZ');
       renderQuizArena();
@@ -1425,6 +1428,7 @@ function bindMultiplayerHandlers() {
     }
 
     if (room.status === 'BATTLE' && room.auction?.battle) {
+      stopMpTimerLoop();
       appState.auction = room.auction;
       if (appState.view !== 'BATTLE') switchView('BATTLE');
       renderBattleArena();
@@ -1432,6 +1436,7 @@ function bindMultiplayerHandlers() {
     }
 
     if (room.status === 'FINISHED' && room.auction) {
+      stopMpTimerLoop();
       appState.auction = room.auction;
       switchView('FINALE');
       renderFinale();
@@ -1447,7 +1452,12 @@ function renderWaitingRoom() {
   if (!room) return;
   const isHost = room.hostId === mpClient.playerId;
   const cat = getCategoryConfig(room.config.categoryId || 'pokemon');
-  const fmt = FORMAT_PRESETS[room.config.formatId] || FORMAT_PRESETS.quick;
+  const fmt = resolveAuctionFormat(
+    room.config.formatId,
+    isDuelCategory(cat.id),
+    room.config.squadSize,
+    room.config.customPurse
+  );
   const mode = MODE_PRESETS[room.config.modeId] || MODE_PRESETS.mega;
 
   const includeAi = room.config.includeAi !== false;
@@ -1863,6 +1873,7 @@ function advanceSoloLot() {
   };
   appState.soloLastTick = Date.now();
   appState.soloAiCooldown = Date.now() + 900;
+  saveSoloSession();
   appState.lastTickWholeSec = -1;
 
   if (st.currentLot.pokemon.shiny) {
@@ -2135,6 +2146,7 @@ function finishAuctionToFinale() {
     st.phase = 'FINISHED';
     st.currentLot = null;
   }
+  clearSoloSession();
   switchView('FINALE');
   renderFinale();
   launchConfetti('#FACC15');
@@ -2268,6 +2280,9 @@ function renderAuctionFull() {
 
   // 3. Center Stage Spotlight Card + Telemetry
   const mon = lot.pokemon;
+  const viewerTeam = st.teams.find((t) => t.id === appState.myTeamId);
+  const needsRoleFit = viewerTeam && !viewerTeam.squad.some((m) => m.role === mon.role);
+  const isBargainFit = (lot.basePrice || 0) <= 1.25;
   const highestTeam = st.teams.find((t) => t.id === lot.highestBidderId);
   const sLabels = st.rules.statLabels || ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'];
   const mLabels = st.rules.metaLabels || ['Ability', 'Signature Move'];
@@ -2301,6 +2316,8 @@ function renderAuctionFull() {
               })
               .join('')}
             <span class="role-pill">${escapeHtml(mon.role)}</span>
+            ${needsRoleFit ? `<span class="role-pill" style="border-color:rgba(52,211,153,0.45);color:#34D399;">🧩 Open ${escapeHtml(mon.role)} Slot</span>` : ''}
+            ${isBargainFit ? '<span class="role-pill" style="border-color:rgba(245,196,81,0.45);color:#F5C451;">💎 Bargain Depth</span>' : ''}
           </div>
         </div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;">
@@ -2927,9 +2944,9 @@ function renderFinale() {
       </p>
 
       <div class="finale-explain-strip">
-        <div class="finale-explain-pill"><strong>1. Top Stars Strength (60%)</strong><span>${mvpHeroes[0] ? `${escapeHtml(mvpHeroes[0].name)} (${computeCharacterPowerRate(mvpHeroes[0], maxPoolOvr)}%)` : 'Big stars'} carried the highest team score</span></div>
-        <div class="finale-explain-pill"><strong>2. Role Balance Bonus (25%)</strong><span>Covering ${champEntry?.analysis?.rolesCovered?.length || 0} key roles adds bonus points</span></div>
-        <div class="finale-explain-pill"><strong>3. Why #1 Beat #2 (15%)</strong><span>${runnerUp ? `${escapeHtml(champ?.short || '')} scored ${champEntry?.analysis?.powerScore || 0} vs ${runnerUp.team.short} ${runnerUp.analysis.powerScore}` : 'Clear points lead'}</span></div>
+        <div class="finale-explain-pill"><strong>1. Top Star Core (High Priority)</strong><span>${mvpHeroes[0] ? `${escapeHtml(mvpHeroes[0].name)} (${computeCharacterPowerRate(mvpHeroes[0], maxPoolOvr)}%)` : 'Big stars'} lead the top core rating</span></div>
+        <div class="finale-explain-pill"><strong>2. Balance &amp; Support Chemistry</strong><span>Role balance (${champEntry?.analysis?.rolesCovered?.length || 0} roles) + affordable depth strengthen the squad</span></div>
+        <div class="finale-explain-pill"><strong>3. Why #1 Beat #2</strong><span>${runnerUp ? `${escapeHtml(champ?.short || '')} scored ${champEntry?.analysis?.powerScore || 0} vs ${runnerUp.team.short} ${runnerUp.analysis.powerScore}` : 'Clear points lead'}</span></div>
       </div>
     </div>
 
@@ -3696,21 +3713,20 @@ el.btnSound.addEventListener('click', () => {
   el.soundLabel.textContent = muted ? 'Muted' : 'Sound';
 });
 
-el.btnPool.addEventListener('click', () => openPoolModal('all'));
-el.btnPowerRates?.addEventListener('click', () => openPoolModal('rates'));
-el.btnClosePool.addEventListener('click', () => el.poolModal.classList.add('hidden'));
-el.poolModal.addEventListener('click', (e) => {
+el.btnPool?.addEventListener('click', () => openPoolModal('all'));
+el.btnClosePool?.addEventListener('click', () => el.poolModal?.classList.add('hidden'));
+el.poolModal?.addEventListener('click', (e) => {
   if (e.target === el.poolModal) el.poolModal.classList.add('hidden');
 });
 
-el.btnCloseDetails.addEventListener('click', () => el.detailsModal.classList.add('hidden'));
-el.detailsModal.addEventListener('click', (e) => {
+el.btnCloseDetails?.addEventListener('click', () => el.detailsModal?.classList.add('hidden'));
+el.detailsModal?.addEventListener('click', (e) => {
   if (e.target === el.detailsModal) el.detailsModal.classList.add('hidden');
 });
 
-el.btnRules?.addEventListener('click', () => el.rulesModal.classList.remove('hidden'));
-el.btnCloseRules.addEventListener('click', () => el.rulesModal.classList.add('hidden'));
-el.rulesModal.addEventListener('click', (e) => {
+el.btnRules?.addEventListener('click', () => el.rulesModal?.classList.remove('hidden'));
+el.btnCloseRules?.addEventListener('click', () => el.rulesModal?.classList.add('hidden'));
+el.rulesModal?.addEventListener('click', (e) => {
   if (e.target === el.rulesModal) el.rulesModal.classList.add('hidden');
 });
 
@@ -3749,6 +3765,17 @@ window.addEventListener('keydown', (e) => {
 
 // Boot (supports ?room=CODE invite links and session reconnect)
 async function boot() {
+  window.addEventListener('pagehide', () => {
+    saveSoloSession();
+    saveMpSession();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      saveSoloSession();
+      saveMpSession();
+    }
+  });
+
   const params = new URLSearchParams(window.location.search);
   const urlRoom = params.get('room');
   if (urlRoom) {
@@ -3793,6 +3820,18 @@ async function boot() {
             appState.auction = room.auction;
             switchView('BATTLE');
             renderBattleArena();
+            return;
+          }
+          if (room.status === 'FINISHED' && room.quiz) {
+            appState.quiz = room.quiz;
+            switchView('QUIZ');
+            renderQuizArena();
+            return;
+          }
+          if (room.status === 'FINISHED' && room.auction) {
+            appState.auction = room.auction;
+            switchView('FINALE');
+            renderFinale();
             return;
           }
           if (room.status === 'AUCTION' && room.auction) {
@@ -3855,17 +3894,6 @@ async function boot() {
       }
     }
   } catch {}
-
-  window.addEventListener('pagehide', () => {
-    saveSoloSession();
-    saveMpSession();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      saveSoloSession();
-      saveMpSession();
-    }
-  });
 
   switchView('LOBBY');
   renderLobby();
